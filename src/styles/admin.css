@@ -178,13 +178,8 @@ body.is-admin .pub-only {
   outline: 2px solid #003b71;
   outline-offset: 1px;
 }
-/* The one public control. */
-#play.rec.on {
-  background: #c62828;
-  border-color: #c62828;
-  color: #fff;
-  animation: recpulse 1.4s ease-in-out infinite;
-}
+/* Status line under the recording controls (recording, replay, processed file). The Recording button
+   itself is styled in call.css and pulses with recpulse while it listens. */
 .simb {
   font-size: 13px;
   color: var(--mut, #5b6b7a);
@@ -196,10 +191,5 @@ body.is-admin .pub-only {
 @keyframes recpulse {
   50% {
     box-shadow: 0 0 0 6px rgba(198, 40, 40, 0.18);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #play.rec.on {
-    animation: none;
   }
 }

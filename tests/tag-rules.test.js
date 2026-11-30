@@ -46,6 +46,14 @@ test("sample members get the expected resources", () => {
   assert.deepEqual(ids(tagProfile(linda)), ["SOC-02"]);
 });
 
+test("the same concerns are found in other languages", () => {
+  assert.ok(ids(tagLine("Recibí una factura médica y no puedo pagar todo", 2)).includes("FIN-01"));
+  assert.ok(ids(tagLine("这个月房租也很困难", 2)).includes("SOC-03"));
+  assert.deepEqual(ids(tagLine("Tôi cần lấy thuốc và giao thuốc tận nhà", 2)), ["RX-03", "RX-05"]);
+  assert.deepEqual(ids(tagLine("Mahirap na po bumili ng pagkain", 2)), ["SOC-02"]);
+  assert.ok(ids(tagLine("병원비를 분할로 낼 수 있나요", 2)).includes("FIN-08"));
+});
+
 test("lines with no catalog match produce nothing (ride and screening have no catalog row)", () => {
   assert.deepEqual(ids(tagLine(M[1].tr[2][1], 3)), []);
   assert.deepEqual(ids(tagLine(M[1].tr[4][1], 5)), []);

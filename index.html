@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="src/styles/theme.css" />
     <link rel="stylesheet" href="src/styles/kp-brand.css" />
     <link rel="stylesheet" href="src/styles/admin.css" />
+    <link rel="stylesheet" href="src/styles/call.css" />
   </head>
   <body>
     <header>
@@ -101,32 +102,67 @@
           <div id="mock"></div>
         </div>
         <div class="card hide" id="sum"></div>
-        <div class="card">
+        <div class="card" id="call">
           <h2>Call transcript</h2>
-          <div class="row">
-            <button class="p rec" id="play" aria-pressed="false">● Recording</button
-            ><span class="simb" id="simb" role="status" aria-live="polite"></span
-            ><button class="adm-only" id="step">Step</button
-            ><button class="adm-only" id="rst">Reset</button>
-            <label class="adm-only"
-              >Sample file
-              <select id="samp"></select></label
-            ><label class="adm-only"
-              >or load .txt <input type="file" id="file" accept=".txt"
-            /></label>
+          <div class="row recrow">
+            <button class="p rec" id="rec" aria-pressed="false">● Start recording</button
+            ><button id="done" disabled>■ Done recording</button
+            ><span class="rtime" id="rtime" role="timer" title="Recording length">00:00</span>
+            <label class="lang"
+              >Spoken language <select id="slang" aria-label="Spoken language"></select
+            ></label>
+            <button id="dl" class="hide">⬇ Download transcript (.txt)</button>
           </div>
+          <p class="simb" id="simb" role="status" aria-live="polite"></p>
           <p class="mut pub-only">
-            This is a simulated call. It replays a recorded run of the AI tagging agent on a
-            fictional member. Nothing you do here is sent anywhere.
+            Record with your microphone, upload a transcript, or replay a recorded sample. Concerns
+            are found by keyword rules in this browser. Speech-to-text uses your browser’s speech
+            recognition; in Chrome and Edge the audio is sent to the browser maker’s speech service.
+            Use fictional calls only.
           </p>
           <p class="mut adm-only">
-            Text files: one line per turn, as “Rep: …” or “Member: …”. In Live agent mode each
-            Member line is sent to the agent and costs credits.
+            In Live agent mode every Member line of a recording, an upload or the sample call is
+            sent to the agent and costs credits.
           </p>
           <p class="err" id="ferr" role="alert"></p>
           <p class="mut" id="agentst" role="status" aria-live="polite"></p>
-          <div id="tr" aria-live="polite" tabindex="0">
-            <span class="mut">No transcript yet. Look up a member, then press Recording.</span>
+          <div id="proc" class="proc hide" role="status">
+            <div class="proc-t"><span id="proct">Processing…</span><span id="procp">0%</span></div>
+            <progress id="procbar" max="100" value="0" aria-labelledby="proct"></progress>
+          </div>
+          <div id="tr" aria-live="polite" tabindex="0" aria-label="Transcript">
+            <span class="mut ph"
+              >No transcript yet. Press Start recording, upload a transcript, or look up a member
+              and replay the sample call.</span
+            >
+          </div>
+          <div class="sect">
+            <h3>Transcript files</h3>
+            <div class="up" id="drop">
+              <label class="upbtn"
+                ><input
+                  type="file"
+                  id="file"
+                  accept=".txt,.vtt,.srt,text/plain"
+                  multiple
+                />Upload transcript</label
+              >
+              <span class="mut"
+                >.txt, .vtt or .srt, any language, or drop files here. One turn per line. Speaker
+                labels such as “Rep: …” and “Member: …” are optional (Representante/Miembro,
+                代表/会员, Nhân viên/Thành viên and others work too).</span
+              >
+            </div>
+            <div id="files" class="files" role="list" aria-label="Transcripts"></div>
+            <div class="row samp">
+              <button id="play">▶ Replay sample call</button
+              ><button class="adm-only" id="step">Step</button
+              ><button class="adm-only" id="rst">Reset</button>
+              <label class="adm-only"
+                >Sample file
+                <select id="samp"></select
+              ></label>
+            </div>
           </div>
         </div>
         <div class="card">

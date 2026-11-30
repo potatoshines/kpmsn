@@ -1,0 +1,268 @@
+/* Call transcript: live recording controls, speaker labels, processing bar and transcript files.
+   Loaded last; uses the colour tokens from kp-brand.css, so it follows the light and dark themes. */
+
+/* ---------- Recording controls ---------- */
+.recrow {
+  gap: 10px 12px;
+}
+button.rec {
+  background: #b3261e;
+  border-color: #b3261e;
+  color: #fff;
+  min-width: 11.5em;
+}
+button.rec:hover:not(:disabled) {
+  background: #b3261e;
+  color: #fff;
+  filter: brightness(0.92);
+}
+button.rec.on {
+  animation: recpulse 1.4s ease-in-out infinite;
+}
+.rtime {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 5.5em;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--mut);
+}
+.rtime::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bd);
+}
+.rtime.on {
+  color: #b3261e;
+}
+.rtime.on::before {
+  background: #b3261e;
+  animation: recblink 1s steps(2, start) infinite;
+}
+.rtime.paused::before {
+  background: var(--amb);
+}
+.recrow .lang select {
+  margin-left: 6px;
+  min-height: 40px;
+}
+#simb {
+  margin: 10px 0 0;
+}
+@keyframes recblink {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* ---------- Transcript lines and speaker labels ---------- */
+.ln .ts {
+  display: inline-block;
+  min-width: 3.4em;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.spk,
+button.spk {
+  display: inline-block;
+  min-height: 0;
+  margin: 0 10px 0 0;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.6;
+  vertical-align: 1px;
+}
+.spk.rep,
+button.spk.rep:hover:not(:disabled) {
+  background: var(--pg);
+  color: var(--lk, var(--pri));
+}
+.spk.mem,
+button.spk.mem:hover:not(:disabled) {
+  background: var(--gg);
+  color: var(--grn);
+}
+button.spk {
+  cursor: pointer;
+}
+button.spk:hover:not(:disabled) {
+  outline: 1px dashed currentColor;
+}
+.ln.interim {
+  color: var(--mut);
+  font-style: italic;
+}
+.ln.interim .spk {
+  opacity: 0.7;
+}
+.ln.flash {
+  animation: lnflash 1.6s ease-out;
+}
+@keyframes lnflash {
+  from {
+    background: var(--ag);
+  }
+}
+#conc .ent .d {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  align-content: start;
+}
+#conc button.cl {
+  min-height: 28px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+mark[title] {
+  cursor: help;
+}
+
+/* ---------- Processing bar ---------- */
+.proc {
+  margin: 10px 0;
+  padding: 10px 14px;
+  background: var(--tile, var(--pg));
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+}
+.proc-t {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.proc progress,
+.fi progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--pri);
+}
+
+/* ---------- Transcript files ---------- */
+.sect {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bd);
+}
+.sect h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.up {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px;
+  border: 1.5px dashed var(--bd);
+  border-radius: 8px;
+}
+.up.drag {
+  border-color: var(--pri);
+  background: var(--pg);
+}
+.up.off {
+  opacity: 0.55;
+}
+.up .mut {
+  flex: 1 1 260px;
+}
+.upbtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1.5px solid var(--pri);
+  border-radius: 999px;
+  color: var(--lk, var(--pri));
+  background: var(--card);
+  font-weight: 600;
+  cursor: pointer;
+}
+.upbtn:hover {
+  background: var(--pg);
+}
+.upbtn:focus-within {
+  outline: 3px solid var(--pri);
+  outline-offset: 2px;
+}
+.upbtn input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.files {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.files > .mut {
+  margin: 0;
+}
+.fi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+}
+.fi.on {
+  border-color: var(--pri);
+  box-shadow: inset 3px 0 0 var(--pri);
+  background: var(--pg);
+}
+.fi progress {
+  flex: 1 1 120px;
+  width: auto;
+}
+button.fi-n {
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--tx);
+  font-weight: 700;
+  font-size: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.fi-n:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+.fi-a {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.samp {
+  margin-top: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.rec.on,
+  .rtime.on::before,
+  .ln.flash {
+    animation: none;
+  }
+}

@@ -1,18 +1,40 @@
 // Member Service Navigator: workspace, profile and the one-way member follow-up message.
-// Two ways to run a call:
-//  - Public (default): the one Recording button replays a RECORDED run of the real agent
-//    (src/data/recorded/<member>.json, see recorded.js). Nothing is sent to the agent, so it is free.
-//  - Admin (server-checked code, see admin.js): live agent calls on any transcript, plus saving a clean
-//    live run as a new recorded run. Live calls cost credits.
-// If the agent cannot be reached the keyword rules in data/tag-rules.js answer instead. Resources
-// come from data/kp_resource_opportunity_catalog.csv.
+// Ways to fill the call transcript:
+//  - Live recording (public): Start recording listens to the microphone through the browser's speech
+//    recognition (Web Speech API). The representative marks who is speaking; every Member line is
+//    tagged as it arrives, so concerns and suggestions update during the call. Done recording finishes
+//    it and lets the transcript be downloaded as a .txt file.
+//  - Uploaded transcripts (public): .txt, .vtt or .srt in any language, processed line by line with a
+//    progress bar. Several can be uploaded; pick one to see its results, or delete it.
+//  - Sample replay (public): replays a RECORDED run of the real agent (src/data/recorded/<member>.json,
+//    see recorded.js). Nothing is sent to the agent, so it is free.
+//  - Admin (server-checked code, see admin.js): live agent calls, plus saving a clean live run as a
+//    new recorded run. Live calls cost credits; in Live agent mode recordings and uploads use the agent too.
+// Without the live agent, the keyword rules in data/tag-rules.js tag Member lines in the browser.
+// Resources come from data/kp_resource_opportunity_catalog.csv.
 import { M, SC } from "./data/members.js";
 import { loadCatalog, emptyCatalog, matchTags, normTag, humanTag } from "./data/catalog.js";
-import { RULES, tagLine, tagProfile, tagText, recordContext } from "./data/tag-rules.js";
+import { tagLine, tagProfile, tagText, recordContext } from "./data/tag-rules.js";
 import { esc, escAttr, nameOf, isFlagged, cardParts } from "./card.js";
 import { createAgent } from "./agent-client.js";
 import { createAdmin } from "./admin.js";
 import { loadRun, runItems, buildRun } from "./recorded.js";
+import {
+  parseTranscript,
+  detectLang,
+  langName,
+  langOfSpeech,
+  speechLangFor,
+  highlight,
+  concernsOf,
+  fmtTime,
+  fileStamp,
+  toTxt,
+  decodeText,
+  SPEECH_LANGS,
+  RULE_LANGS,
+  MAX_FILE_BYTES,
+} from "./transcript.js";
 
 let adminCode = "";
 const agent = createAgent({ getCode: () => adminCode });
@@ -59,6 +81,9 @@ document.addEventListener("click", (e) => {
 });
 $("#samp").innerHTML =
   `<option value="">Member’s sample</option><option value="x">Sample: unrelated call</option>`;
+$("#slang").innerHTML = SPEECH_LANGS.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join(
+  "",
+);
 function find() {
   const id = $("#qid").value.trim().toUpperCase(),
     n = $("#qn").value.trim().toLowerCase(),
@@ -77,7 +102,9 @@ function find() {
   }
   m = r;
   o.textContent = "Member found (fictional record).";
-  rst();
+  // A recording or an uploaded transcript stays on screen; only the member's profile suggestions change.
+  const keep = !!(rs || active);
+  if (!keep) rst();
   $("#sum").dataset.i = r.name
     .split(" ")
     .map((w) => w[0])
@@ -92,16 +119,33 @@ function find() {
       return `<div class="ent"><div class="d">${h.slice(0, 10)}</div><div><b>${t}</b><p>Recorded interaction${rel.length ? " · Related: " + rel.map(esc).join(", ") : ""}</p><p>Status: Closed</p></div></div>`;
     })
     .join("");
-  txt = r.tr.slice();
-  $("#tr").innerHTML = '<span class="mut">Transcript loaded. Press Play or Step.</span>';
+  if (keep) {
+    rebuild();
+    status();
+  } else {
+    txt = r.tr.slice();
+    $("#tr").innerHTML =
+      '<span class="mut ph">Member found. Press Start recording for a live call, upload a transcript, or replay the sample call.</span>';
+  }
+  if (!rs) $("#slang").value = speechLangFor(r.lang);
   presets();
 }
-function hl(s) {
-  let o = esc(s);
-  RULES.forEach((r) => {
-    o = o.replace(new RegExp(r.re.source, "gi"), (x) => `<mark>${x}</mark>`);
-  });
-  return o;
+
+// ---------- Transcript lines ----------
+const SPK = { Rep: ["rep", "Representative"], Member: ["mem", "Member"] };
+// One transcript line. Lines from live recordings have no speaker ("") because the browser's speech
+// recognition cannot tell voices apart; they get no label and, like Member lines, are checked for
+// concerns. With `edit`, a speaker label is a button that switches the line to the other speaker
+// (for uploaded files whose labels were guessed or wrong).
+const taggable = (w) => w !== "Rep";
+function lineHtml(k, [w, t, ts], edit) {
+  const [c, lab] = SPK[w] || ["un", ""];
+  const who = !lab
+    ? ""
+    : edit
+      ? `<button class="spk ${c}" data-flip="${k}" title="Wrong speaker? Select to switch" aria-label="${lab}, line ${k}. Select to switch speaker">${lab}</button>`
+      : `<span class="spk ${c}">${lab}</span>`;
+  return `<p class="ln ${c}" data-k="${k}">${typeof ts === "number" ? `<span class="ts">${fmtTime(ts)}</span>` : ""}${who}<span class="tx">${taggable(w) ? highlight(t) : esc(t)}</span></p>`;
 }
 function line() {
   if (!m || i >= txt.length) {
@@ -113,7 +157,7 @@ function line() {
   }
   const [w, t] = txt[i++];
   if (i == 1) $("#tr").innerHTML = "";
-  $("#tr").insertAdjacentHTML("beforeend", `<p class="ln"><b>${w}:</b> ${hl(t)}</p>`);
+  $("#tr").insertAdjacentHTML("beforeend", lineHtml(i, [w, t], false));
   $("#tr").scrollTop = 1e5;
   if (w == "Member") {
     if (live()) queueTagging(t);
@@ -134,23 +178,28 @@ let rec = null, // the recorded run being replayed
   pending = 0;
 function setPlay(on) {
   const b = $("#play");
-  b.textContent = live() ? (on ? "❚❚ Pause" : "▶ Play (live agent)") : "● Recording";
-  b.classList.toggle("rec", !live());
-  b.classList.toggle("on", !!on && !live());
-  b.setAttribute("aria-pressed", String(!!on));
-  const sb = $("#simb");
-  sb.className = "simb" + (on ? " on" : "");
-  sb.textContent = live()
-    ? "Live agent · each Member line costs credits"
+  b.textContent = live()
+    ? on
+      ? "❚❚ Pause"
+      : "▶ Play sample (live agent)"
     : on
-      ? "Simulating a call · replaying a recorded agent run"
-      : "Press Recording to simulate a call.";
+      ? "❚❚ Pause replay"
+      : "▶ Replay sample call";
+  b.setAttribute("aria-pressed", String(!!on));
+  status();
 }
+const stopReplay = () => {
+  clearInterval(tm);
+  tm = null;
+  setPlay(false);
+};
 function updateSave() {
   if (!admin) return;
   const members = txt.map((l, k) => (l[0] === "Member" ? k + 1 : 0)).filter(Boolean);
   let why = "";
   if (!live()) why = "Switch to Live agent to record a run.";
+  else if (rs || active)
+    why = "Saving works on the member’s sample call, not on recordings or uploads.";
   else if (!m) why = "Look up a member first.";
   else if (!txt.length || i < txt.length || pending) why = "Play the whole call to the end first.";
   else if (!runClean)
@@ -159,9 +208,9 @@ function updateSave() {
   else if (!members.every((n) => runLog[n])) why = "Some Member lines have no agent result yet.";
   admin.setSave(!why, why || `Ready: downloads ${m.id}.json for src/data/recorded/.`);
 }
-function download(name, text) {
+function download(name, text, type = "application/json") {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name;
   document.body.appendChild(a);
   a.click();
@@ -174,11 +223,22 @@ let gen = 0,
   chain = Promise.resolve();
 const STATUS = {
   agent: "Tagging: Gemini agent",
-  rules: "Tagging: simulated keyword rules",
+  rules: "Tagging: keyword rules in this browser",
   fallback: "Tagging: keyword rules (agent unavailable for some lines)",
   unauthorized: "Tagging: keyword rules (the server refused the admin code)",
   limit: "Tagging: keyword rules (agent call limit reached)",
 };
+function noteMode(mode, reason) {
+  const st = $("#agentst");
+  if (st && (mode === "fallback" || !st.dataset.mode || st.dataset.mode !== "fallback"))
+    ((st.dataset.mode = mode),
+      (st.textContent = (mode === "fallback" && STATUS[reason]) || STATUS[mode]));
+}
+function afterAgent(mode, reason) {
+  noteMode(mode, reason);
+  admin.refreshMeter();
+  if (reason === "unauthorized") admin.lock("The server no longer accepts the admin code. Unlock again.");
+}
 function queueTagging(t) {
   const g = gen,
     mm = m,
@@ -193,15 +253,9 @@ function queueTagging(t) {
       if (mode === "agent") runLog[turn] = items.map((x) => x.tag);
       else runClean = false;
       applyTags(items);
-      const st = $("#agentst");
-      if (st && (mode === "fallback" || !st.dataset.mode || st.dataset.mode === "agent"))
-        ((st.dataset.mode = mode),
-          (st.textContent = (mode === "fallback" && STATUS[reason]) || STATUS[mode]));
       draw();
-      admin.refreshMeter();
       updateSave();
-      if (reason === "unauthorized")
-        admin.lock("The server no longer accepts the admin code. Unlock again.");
+      afterAgent(mode, reason);
     })
     .catch((e) => {
       console.warn("Tagging failed:", e);
@@ -210,6 +264,35 @@ function queueTagging(t) {
         runClean = false;
       }
     });
+}
+// Tags for one Member line of a recording or upload: the agent in Live agent mode, otherwise the
+// keyword rules. Always resolves to agent-style items.
+function agentTag(lines, turn) {
+  const mm = m;
+  const p = chain
+    .then(() => agent.tagMemberLine(lines, turn, mm))
+    .then(
+      ({ items, mode, reason }) => {
+        afterAgent(mode, reason);
+        return items;
+      },
+      (e) => {
+        console.warn("Tagging failed:", e);
+        return tagLine(lines[turn - 1][1], turn);
+      },
+    );
+  chain = p.catch(() => {});
+  return p;
+}
+function tagFor(s, turn) {
+  const [w, t] = s.lines[turn - 1];
+  if (!taggable(w)) return Promise.resolve([]);
+  if (!live()) return Promise.resolve(tagLine(t, turn));
+  // The agent only tags member words, so unlabeled recorded lines are sent as the member's.
+  return agentTag(
+    s.lines.slice(0, turn).map((l) => [l[0] || "Member", l[1]]),
+    turn,
+  );
 }
 // The seam for the tagging agent. `items` is what the agent returns:
 //   [{ tag, source: "transcript" | "profile", turn?, evidence }]
@@ -266,9 +349,11 @@ function draw() {
   $("#conc").innerHTML = lines.size
     ? [...lines]
         .sort((a, b) => a[0] - b[0])
-        .map(([, g], n) => {
-          const tags = [...g.tags];
-          return `<div class="ent"><div class="d"><span class="tag ${n ? "v" : ""}">${n ? "Also raised" : "Main concern"}</span></div><div><b>${esc(tags.slice(0, 3).map(humanTag).join(" · "))}</b><p>“${esc(g.quote)}”</p><p>${esc(recordContext(tags, m))}</p><p>Related resources: ${g.ids.map((k) => esc(nameOf(catalog.get(k)))).join("; ")}</p></div></div>`;
+        .map(([at, g], n) => {
+          const tags = [...g.tags],
+            ts = active?.lines[at - 1]?.[2],
+            ctx = m ? recordContext(tags, m) : "";
+          return `<div class="ent"><div class="d"><span class="tag ${n ? "v" : ""}">${n ? "Also raised" : "Main concern"}</span><button class="ghost cl" data-line="${at}" title="Show this line in the transcript">Line ${at}${typeof ts === "number" ? " · " + fmtTime(ts) : ""}</button></div><div><b>${esc(tags.slice(0, 5).map(humanTag).join(" · ") + (tags.length > 5 ? ` · +${tags.length - 5} more` : ""))}</b><p>“${esc(g.quote)}”</p>${ctx ? `<p>${esc(ctx)}</p>` : ""}<p>Related resources: ${g.ids.map((k) => esc(nameOf(catalog.get(k)))).join("; ")}</p></div></div>`;
         })
         .join("")
     : "None yet.";
@@ -294,6 +379,17 @@ $("#sugs").onclick = (e) => {
   draw();
   if (!$("#rev").classList.contains("hide")) sel.size ? review("sync") : closeRev();
 };
+// A detected concern's "Line n" button scrolls the transcript to that line and flashes it.
+$("#conc").onclick = (e) => {
+  const b = e.target.closest("[data-line]");
+  const el = b && $(`#tr [data-k="${b.dataset.line}"]`);
+  if (!el) return;
+  const tr = $("#tr");
+  tr.scrollTop += el.getBoundingClientRect().top - tr.getBoundingClientRect().top - 8;
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+};
 // Start over for the current transcript: profile-based suggestions come back, call-based ones clear.
 function clr() {
   gen++;
@@ -310,26 +406,35 @@ function clr() {
   if (!m) return;
   applyTags(tagProfile(m));
 }
+// Recompute every suggestion from the member profile and the transcript on screen, keeping what the
+// representative already selected (used after a speaker switch or a member lookup mid-call).
+function rebuild() {
+  const keep = sel;
+  sug = {};
+  if (m) applyTags(tagProfile(m));
+  if (active) applyTags(sortedItems(active));
+  sel = new Set([...keep].filter((k) => sug[k]));
+  draw();
+  if (!$("#rev").classList.contains("hide")) sel.size ? review("sync") : closeRev();
+}
 function rst() {
   clearInterval(tm);
   tm = null;
+  if (rs) return; // never wipe a live recording
+  active = null;
   setPlay(false);
   $("#ferr").textContent = "";
   $("#prevbox").textContent = "";
   if (m) txt = m.tr.slice();
   clr();
   draw();
-  $("#tr").innerHTML = '<span class="mut">Transcript reset.</span>';
+  $("#tr").innerHTML = '<span class="mut ph">Transcript reset.</span>';
+  renderSessions();
+  paintProc();
+  paintRec();
   updateSave();
 }
 $("#find").onclick = find;
-$("#mock").innerHTML =
-  '<p class="mut" style="margin:12px 0 4px">Sample members (fictional) — select Use to fill the lookup</p><table><tr><th>ID</th><th>Name</th><th>DOB</th><th>Plan</th><th>Call scenario</th><th></th></tr>' +
-  M.map(
-    (x) =>
-      `<tr><td>${x.id}</td><td>${x.name}</td><td>${x.dob}</td><td>${x.plan}</td><td>${SC[x.id]}</td><td><button data-u="${x.id}" aria-label="Use ${x.name}">Use</button></td></tr>`,
-  ).join("") +
-  "</table>";
 $("#mock").innerHTML =
   '<span class="mut sm">Try a sample:</span> ' +
   M.map(
@@ -347,19 +452,29 @@ $("#mock").onclick = (e) => {
 };
 $("#rst").onclick = rst;
 $("#step").onclick = () => {
-  if (!live()) return;
+  if (!live() || rs) return;
+  if (active) {
+    $("#ferr").textContent = "Step plays the member’s sample call. Press Reset first.";
+    return;
+  }
   m ? line() : ($("#ferr").textContent = "Look up a member first.");
 };
 $("#play").onclick = async () => {
+  if (rs) return;
   if (!m) {
     $("#ferr").textContent = "Look up a member first.";
     return;
   }
   if (tm) {
-    clearInterval(tm);
-    tm = null;
-    setPlay(false);
+    stopReplay();
     return;
+  }
+  const leaving = !!active;
+  if (leaving) {
+    active = null;
+    renderSessions();
+    paintProc();
+    paintRec();
   }
   if (!live()) {
     if (loadingRec) return;
@@ -385,11 +500,17 @@ $("#play").onclick = async () => {
       st.dataset.mode = "recorded";
       st.textContent = `Tagging: recorded agent run${rec.model ? " (" + rec.model + ")" : ""}, ${rec.recordedAt.slice(0, 10)}`;
     }
+  } else if (leaving || i >= txt.length) {
+    txt = m.tr.slice();
+    clr();
+    draw();
+    $("#tr").innerHTML = "";
   }
-  setPlay(true);
   tm = setInterval(line, 1600);
+  setPlay(true);
 };
 $("#samp").onchange = (e) => {
+  if (rs) return;
   if (!live()) {
     $("#ferr").textContent =
       "Switch to Live agent mode in the admin console to use another transcript.";
@@ -399,6 +520,9 @@ $("#samp").onchange = (e) => {
     $("#ferr").textContent = "Look up a member first.";
     return;
   }
+  active = null;
+  renderSessions();
+  paintProc();
   clr();
   txt =
     e.target.value == "x"
@@ -408,42 +532,637 @@ $("#samp").onchange = (e) => {
         ]
       : m.tr.slice();
   draw();
-  $("#tr").innerHTML = '<span class="mut">Sample loaded. Press Play.</span>';
+  $("#tr").innerHTML = '<span class="mut ph">Sample loaded. Press Play.</span>';
 };
-$("#file").onchange = (e) => {
-  const f = e.target.files[0];
+
+// ---------- Recordings and uploaded transcripts ("sessions") ----------
+// A session is one transcript the representative can switch to: an uploaded file or a recording.
+//   { id, kind: "file" | "recording", name, lang, langName,
+//     lines: [[speaker, text, seconds?]] (speaker "Rep", "Member", or "" when unknown, as in recordings),
+//     items: agent-style tag items, status: "queued" | "processing" | "recording" | "done",
+//     done, total (lines processed so far), notes: [], startedAt?, duration?, member? }
+let sessions = [],
+  active = null, // the session in the transcript panel, or null for the member's sample call
+  sid = 0;
+const sortedItems = (s) => [...s.items].sort((a, b) => a.turn - b.turn);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const busy = (s) => s.status === "queued" || s.status === "processing";
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+// Counted the way the Detected concerns panel counts: a Member line is a concern when it is the first
+// line to bring up at least one resource.
+function summaryOf(s) {
+  const byTurn = new Map(),
+    seen = new Set(),
+    turns = new Set();
+  for (const x of sortedItems(s)) (byTurn.get(x.turn) || byTurn.set(x.turn, []).get(x.turn)).push(x.tag);
+  for (const [turn, tags] of byTurn)
+    for (const h of matchTags(catalog, tags))
+      if (!seen.has(h.id)) {
+        seen.add(h.id);
+        turns.add(turn);
+      }
+  return `${plural(s.lines.length, "line")} · ${plural(turns.size, "concern")} · ${plural(seen.size, "resource")}`;
+}
+function renderTranscript() {
+  const s = active;
+  if (!s) return;
+  const ls = busy(s) ? s.lines.slice(0, s.done) : s.lines;
+  $("#tr").innerHTML = ls.length
+    ? ls.map((l, n) => lineHtml(n + 1, l, !busy(s))).join("")
+    : `<span class="mut ph">${s.status === "recording" ? "Listening… start speaking." : s.status === "queued" ? "Waiting to process…" : "Processing…"}</span>`;
+  setInterim();
+  $("#tr").scrollTop = 1e5;
+}
+function appendLine(s, k) {
+  const tr = $("#tr");
+  tr.querySelector(".ph")?.remove();
+  const html = lineHtml(k, s.lines[k - 1], !busy(s)),
+    im = tr.querySelector("#interim");
+  im ? im.insertAdjacentHTML("beforebegin", html) : tr.insertAdjacentHTML("beforeend", html);
+  tr.scrollTop = tr.scrollHeight;
+}
+function renderSessions() {
+  const box = $("#files");
+  box.innerHTML = sessions.length
+    ? `<p class="mut">Transcripts in this session. Select one to see its concerns and suggestions.</p>` +
+      sessions
+        .map((s) => {
+          const on = s === active,
+            pct = s.total ? Math.round((100 * s.done) / s.total) : 0,
+            st =
+              s.status === "recording"
+                ? "Recording…"
+                : s.status === "queued"
+                  ? "Waiting…"
+                  : s.status === "processing"
+                    ? `Processing… ${pct}%`
+                    : summaryOf(s);
+          return `<div class="fi${on ? " on" : ""}" data-sid="${s.id}" role="listitem"><button class="fi-n" data-view="${s.id}" aria-pressed="${on}"${rs ? " disabled" : ""}><span aria-hidden="true">${s.kind === "recording" ? "🎙" : "📄"}</span> ${esc(s.name)}</button><span class="tag">${esc(s.langName)}</span>${s.duration != null ? `<span class="mut">${fmtTime(s.duration)}</span>` : ""}<span class="mut fi-s">${st}</span>${s.status === "processing" || s.status === "queued" ? `<progress max="100" value="${pct}" aria-label="Processing ${escAttr(s.name)}"></progress>` : ""}<span class="fi-a"><button class="sm" data-dl="${s.id}"${s.status !== "done" ? " disabled" : ""} aria-label="Download ${escAttr(s.name)} as .txt">⬇ .txt</button><button class="sm" data-del="${s.id}"${s.status === "recording" ? " disabled" : ""} aria-label="Delete ${escAttr(s.name)}">✕ Delete</button></span></div>`;
+        })
+        .join("")
+    : "";
+}
+function paintProgress(s) {
+  const el = $(`.fi[data-sid="${s.id}"]`);
+  if (!el) return;
+  const pct = s.total ? Math.round((100 * s.done) / s.total) : 0,
+    p = el.querySelector("progress");
+  if (p) p.value = pct;
+  el.querySelector(".fi-s").textContent = `Processing… ${pct}%`;
+}
+// The processing bar above the transcript, for the session on screen.
+function paintProc() {
+  const s = active,
+    on = !!s && busy(s);
+  $("#proc").classList.toggle("hide", !on);
+  if (!on) return;
+  const pct = s.total ? Math.round((100 * s.done) / s.total) : 0;
+  $("#procbar").value = pct;
+  $("#procp").textContent = pct + "%";
+  $("#proct").textContent =
+    s.status === "queued"
+      ? `Waiting to process ${s.name}…`
+      : `Processing ${s.name} (${s.langName}) · line ${s.done} of ${s.total}`;
+}
+function showSession(s) {
+  if (rs && s !== rs.s) return;
+  stopReplay();
   $("#ferr").textContent = "";
-  if (!f) return;
-  if (!live()) {
-    $("#ferr").textContent = "Switch to Live agent mode in the admin console to load a transcript.";
-    return;
+  if (active !== s) {
+    active = s;
+    clr();
+    applyTags(sortedItems(s));
+    draw();
   }
-  if (!m) {
-    $("#ferr").textContent = "Look up a member first.";
-    return;
-  }
-  if (!/\.txt$/i.test(f.name)) {
-    $("#ferr").textContent = "Unsupported file type. Please use a .txt sample file.";
-    return;
-  }
-  f.text().then((t) => {
-    const ls = t
-      .split(/\r?\n/)
-      .map((l) => l.match(/^(Rep|Member):\s*(.+)$/i))
-      .filter(Boolean);
-    if (!ls.length) {
-      $("#ferr").textContent = "No “Rep:” or “Member:” lines found. Check the file format.";
-      return;
-    }
-    txt = ls.map((x) => [x[1][0].toUpperCase() == "R" ? "Rep" : "Member", x[2]]);
+  txt = s.lines;
+  i = s.lines.length;
+  if (!live()) noteMode("rules");
+  renderTranscript();
+  renderSessions();
+  paintProc();
+  paintRec();
+  updateSave();
+}
+function removeSession(s) {
+  if (s.status === "recording") return;
+  s.deleted = true;
+  sessions = sessions.filter((x) => x !== s);
+  if (active === s) {
+    active = null;
+    txt = m ? m.tr.slice() : [];
     clr();
     draw();
     $("#tr").innerHTML =
-      '<span class="mut">Loaded ' +
-      txt.length +
-      " lines. Suggestions will update on playback.</span>";
+      '<span class="mut ph">Transcript deleted. Upload another file, record a call, or select one from the list.</span>';
+  }
+  renderSessions();
+  paintProc();
+  paintRec();
+  updateSave();
+}
+function downloadSession(s) {
+  if (!s || s.status !== "done") return;
+  const text = toTxt({
+    lines: s.lines,
+    startedAt: s.startedAt,
+    duration: s.duration,
+    member: m?.id || s.member,
+    language: s.langName,
+    concerns: concernsOf(catalog, s.items),
   });
+  const base =
+    s.kind === "recording"
+      ? `call-transcript-${fileStamp(s.startedAt)}`
+      : s.name.replace(/\.[^.]+$/, "") + "-processed";
+  download(base + ".txt", text, "text/plain;charset=utf-8");
+}
+// Wrong speaker on a line: switch it, then tag (or untag) that line again.
+async function flip(k) {
+  const s = active;
+  if (!s || busy(s)) return;
+  const l = s.lines[k - 1];
+  if (!l || !l[0]) return;
+  l[0] = l[0] === "Member" ? "Rep" : "Member";
+  s.items = s.items.filter((x) => x.turn !== k);
+  const refresh = () => {
+    if (active !== s) return;
+    rebuild();
+    renderTranscript();
+    renderSessions();
+    $(`#tr [data-flip="${k}"]`)?.focus();
+  };
+  refresh();
+  if (l[0] !== "Member") return;
+  const items = await tagFor(s, k);
+  if (s.deleted || l[0] !== "Member" || s.items.some((x) => x.turn === k)) return;
+  s.items.push(...items);
+  refresh();
+}
+// Upload queue: files are processed one after another, each line tagged in order.
+let procQ = Promise.resolve();
+function queueProcess(s) {
+  procQ = procQ
+    .then(() => processSession(s))
+    .catch((e) => {
+      console.error("Processing failed:", e);
+      s.status = "done";
+      s.notes.push("Processing stopped early because of an error.");
+      renderSessions();
+    });
+}
+async function processSession(s) {
+  if (s.deleted) return;
+  s.status = "processing";
+  s.done = 0;
+  s.items = [];
+  renderSessions();
+  if (active === s) {
+    renderTranscript();
+    paintProc();
+    status();
+  }
+  // The keyword rules are instant; a short pause per line lets the transcript visibly fill in.
+  const pace = live() ? 0 : Math.min(60, Math.max(8, 1600 / s.total));
+  for (let k = 1; k <= s.total; k++) {
+    const items = await tagFor(s, k);
+    if (s.deleted) return;
+    s.items.push(...items);
+    s.done = k;
+    if (active === s) {
+      appendLine(s, k);
+      if (items.length) {
+        applyTags(items);
+        draw();
+      }
+      paintProc();
+    }
+    paintProgress(s);
+    if (pace) await sleep(pace);
+  }
+  s.status = "done";
+  renderSessions();
+  if (active === s) {
+    renderTranscript();
+    paintProc();
+    paintRec();
+  }
+}
+async function addFiles(files) {
+  $("#ferr").textContent = "";
+  if (rs) {
+    $("#ferr").textContent = "Finish the recording before uploading a transcript.";
+    return;
+  }
+  const errs = [];
+  let first = null;
+  for (const f of files) {
+    if (!/\.(txt|vtt|srt)$/i.test(f.name) && f.type !== "text/plain") {
+      errs.push(`${f.name}: unsupported file type. Use a .txt, .vtt or .srt file.`);
+      continue;
+    }
+    if (f.size > MAX_FILE_BYTES) {
+      errs.push(`${f.name}: larger than 1 MB.`);
+      continue;
+    }
+    let text;
+    try {
+      text = decodeText(await f.arrayBuffer());
+    } catch {
+      errs.push(`${f.name}: the file could not be read.`);
+      continue;
+    }
+    const p = parseTranscript(text);
+    if (p.error) {
+      errs.push(`${f.name}: ${p.error}`);
+      continue;
+    }
+    const lang = detectLang(p.lines.map((l) => l[1]).join(" ")),
+      notes = [];
+    if (p.guessed)
+      notes.push(
+        `Speakers were guessed: “${p.guessed.Rep}” as Representative and “${p.guessed.Member}” as Member. Select a label to switch it.`,
+      );
+    if (p.unlabeled)
+      notes.push("The file has no speaker labels, so every line was checked for concerns.");
+    else if (!p.lines.some((l) => l[0] === "Member"))
+      notes.push("There are no Member lines, so there is nothing to tag.");
+    if (!RULE_LANGS.has(lang) && !live())
+      notes.push(
+        `The keyword rules do not cover ${langName(lang)}, so concerns may be missed. They cover English, Spanish, Chinese, Vietnamese, Tagalog and Korean.`,
+      );
+    const s = {
+      id: ++sid,
+      kind: "file",
+      name: f.name,
+      lang,
+      langName: langName(lang),
+      lines: p.lines,
+      items: [],
+      status: "queued",
+      done: 0,
+      total: p.lines.length,
+      notes,
+    };
+    sessions.push(s);
+    queueProcess(s);
+    first = first || s;
+  }
+  if (first) showSession(first);
+  renderSessions();
+  if (errs.length) $("#ferr").textContent = errs.join(" ");
+}
+$("#file").onchange = (e) => {
+  addFiles([...e.target.files]);
+  e.target.value = ""; // so the same file can be chosen again after deleting it
 };
+const drop = $("#drop");
+drop.addEventListener("dragover", (e) => {
+  if (rs) return;
+  e.preventDefault();
+  drop.classList.add("drag");
+});
+drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault();
+  drop.classList.remove("drag");
+  if (e.dataTransfer?.files?.length) addFiles([...e.dataTransfer.files]);
+});
+$("#files").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const s = sessions.find((x) => String(x.id) === (b.dataset.view || b.dataset.dl || b.dataset.del));
+  if (!s) return;
+  if (b.dataset.view) showSession(s);
+  else if (b.dataset.dl) downloadSession(s);
+  else if (b.dataset.del) removeSession(s);
+};
+$("#tr").onclick = (e) => {
+  const b = e.target.closest("[data-flip]");
+  if (b) flip(Number(b.dataset.flip));
+};
+
+// ---------- Live recording (Web Speech API) ----------
+// The browser turns speech into text but cannot tell who is speaking, so recorded lines have no speaker
+// label and every line is checked for concerns. (Telling voices apart needs a cloud speech service with
+// speaker diarization; see docs/ARCHITECTURE.md.) Chrome and Edge send the audio to their speech service.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rs = null; // the recording in progress: { s, r, on, acc, t0, interim, fails, ending, fatal, timer }
+const now = () => performance.now() / 1000;
+const elapsed = () => (rs ? rs.acc + (rs.on ? now() - rs.t0 : 0) : 0);
+function startRecording() {
+  $("#ferr").textContent = "";
+  if (!SR) {
+    $("#ferr").textContent =
+      "This browser cannot turn speech into text. Use Chrome, Edge or Safari, or upload a transcript file instead.";
+    return;
+  }
+  if (!window.isSecureContext) {
+    $("#ferr").textContent =
+      "The microphone only works on a secure page (https or localhost). Open the site that way, or upload a transcript file.";
+    return;
+  }
+  stopReplay();
+  const code = $("#slang").value,
+    lang = langOfSpeech(code),
+    at = new Date();
+  const s = {
+    id: ++sid,
+    kind: "recording",
+    name: `Recording ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
+    lang,
+    langName: $("#slang").selectedOptions[0]?.textContent || langName(lang),
+    speechLang: code,
+    lines: [],
+    items: [],
+    status: "recording",
+    done: 0,
+    total: 0,
+    notes: [],
+    startedAt: at,
+    member: m?.id || "",
+  };
+  if (!RULE_LANGS.has(lang) && !live())
+    s.notes.push(
+      `The keyword rules do not cover ${langName(lang)}, so concerns may be missed.`,
+    );
+  rs = { s, r: null, on: false, acc: 0, t0: 0, interim: "", fails: 0, ending: false };
+  rs.timer = setInterval(paintTime, 250);
+  sessions.push(s);
+  active = s;
+  clr();
+  draw();
+  txt = s.lines;
+  i = 0;
+  if (!live()) noteMode("rules");
+  renderTranscript();
+  renderSessions();
+  paintProc();
+  resume();
+}
+function resume() {
+  rs.on = true;
+  rs.t0 = now();
+  // If the previous listener is still closing (after a pause), its end handler starts the next one.
+  if (!rs.r || rs.r._ended) spawn();
+  paintRec();
+}
+function pause() {
+  rs.acc += now() - rs.t0;
+  rs.on = false;
+  try {
+    rs.r?.stop();
+  } catch {
+    /* already stopped */
+  }
+  paintRec();
+}
+function spawn() {
+  const r = new SR();
+  r.lang = rs.s.speechLang;
+  r.continuous = true;
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+  r._meta = [];
+  r._started = now();
+  r.onresult = (e) => onResult(r, e);
+  r.onerror = (e) => onRecError(r, e);
+  r.onend = () => onRecEnd(r);
+  // Feedback that the microphone really is on, and a hint if it never starts (a permission prompt
+  // still waiting, the browser blocked from the microphone by the computer, or no input device).
+  r.onaudiostart = () => {
+    if (rs?.r !== r) return;
+    rs.mic = true;
+    clearTimeout(rs.micWait);
+    if ($("#ferr").dataset.mic) $("#ferr").textContent = $("#ferr").dataset.mic = "";
+    status();
+  };
+  r.onspeechstart = () => rs?.r === r && ((rs.heard = true), status());
+  r.onspeechend = () => rs?.r === r && ((rs.heard = false), status());
+  if (!rs.mic) {
+    clearTimeout(rs.micWait);
+    rs.micWait = setTimeout(() => {
+      if (!rs || rs.mic || !rs.on) return;
+      $("#ferr").dataset.mic = "1";
+      $("#ferr").textContent =
+        "The microphone hasn’t started yet. Look for a permission prompt by the address bar and choose Allow. If there is none, check that your computer lets the browser use the microphone (macOS: System Settings › Privacy & Security › Microphone; Windows: Settings › Privacy › Microphone), then press Done recording and start again.";
+    }, 4000);
+  }
+  rs.r = r;
+  try {
+    r.start();
+  } catch (e) {
+    rs.fatal = "The microphone could not be started. " + (e.message || "");
+    endRecording();
+  }
+}
+function onResult(r, e) {
+  if (!rs || rs.r !== r) return;
+  let interim = "";
+  for (let k = e.resultIndex; k < e.results.length; k++) {
+    const res = e.results[k],
+      meta = r._meta[k] || (r._meta[k] = { at: elapsed() });
+    if (res.isFinal) {
+      if (meta.done) continue;
+      meta.done = true;
+      const t = res[0].transcript.trim();
+      if (t) addLine(t.charAt(0).toUpperCase() + t.slice(1), meta.at);
+    } else {
+      interim += res[0].transcript;
+    }
+  }
+  rs.interim = interim.trim();
+  setInterim();
+}
+// Words still being recognised, shown in grey under the transcript. Hidden from screen readers so they
+// only hear each finished line.
+function setInterim() {
+  const tr = $("#tr");
+  let el = tr.querySelector("#interim");
+  const text = rs && active === rs.s ? rs.interim : "";
+  if (!text) return el?.remove();
+  if (!el) {
+    tr.querySelector(".ph")?.remove();
+    tr.insertAdjacentHTML("beforeend", '<p class="ln interim" id="interim" aria-hidden="true"></p>');
+    el = tr.querySelector("#interim");
+  }
+  el.innerHTML = `<span class="ts">${fmtTime(elapsed())}</span><span class="tx">${esc(text)}…</span>`;
+  tr.scrollTop = tr.scrollHeight;
+}
+function addLine(t, at) {
+  const s = rs.s;
+  s.lines.push(["", t, Math.floor(at)]);
+  const k = s.lines.length;
+  s.done = s.total = i = k;
+  if (active === s) appendLine(s, k);
+  tagFor(s, k).then((items) => {
+    if (s.deleted || s.items.some((x) => x.turn === k)) return;
+    s.items.push(...items);
+    if (active === s && items.length) {
+      applyTags(items);
+      draw();
+    }
+    if (s.status === "done") renderSessions();
+  });
+}
+const REC_ERRORS = {
+  "not-allowed":
+    "Microphone access is blocked. Allow the microphone for this site (the icon in the address bar), then press Start recording again.",
+  "service-not-allowed":
+    "This browser does not allow speech recognition here. Try Chrome or Edge, or upload a transcript file.",
+  "audio-capture": "No microphone was found. Connect one and try again.",
+  network: "The browser’s speech service could not be reached. Check the internet connection.",
+  "language-not-supported": "This browser cannot recognise that language. Pick another spoken language.",
+};
+function onRecError(r, e) {
+  if (!rs || rs.r !== r) return;
+  // "no-speech" and "aborted" are harmless: the listener ends and the end handler starts a new one.
+  if (REC_ERRORS[e.error]) rs.fatal = REC_ERRORS[e.error];
+}
+function onRecEnd(r) {
+  r._ended = true;
+  if (!rs || rs.r !== r) return;
+  if (rs.fatal) return endRecording();
+  if (rs.ending) return finalize();
+  if (!rs.on) {
+    rs.interim = "";
+    setInterim();
+    return;
+  }
+  // Browsers end recognition after a stretch of silence or about a minute; keep listening.
+  rs.fails = now() - r._started < 1 ? rs.fails + 1 : 0;
+  if (rs.fails > 5) {
+    rs.fatal = "Speech recognition keeps stopping. Check the microphone and try again.";
+    return endRecording();
+  }
+  spawn();
+}
+function finish() {
+  if (!rs || rs.ending) return;
+  if (rs.on) {
+    rs.acc += now() - rs.t0;
+    rs.on = false;
+  }
+  rs.ending = true;
+  paintRec();
+  const r = rs.r;
+  if (!r || r._ended) return finalize();
+  try {
+    r.stop(); // the last words arrive as a final result, then onRecEnd calls finalize()
+  } catch {
+    return finalize();
+  }
+  setTimeout(() => rs && rs.r === r && rs.ending && finalize(), 2500);
+}
+function endRecording() {
+  if (!rs) return;
+  if (rs.on) {
+    rs.acc += now() - rs.t0;
+    rs.on = false;
+  }
+  try {
+    rs.r?.abort();
+  } catch {
+    /* already ended */
+  }
+  finalize();
+}
+function finalize() {
+  const { s, fatal, timer, acc, micWait } = rs;
+  clearInterval(timer);
+  clearTimeout(micWait);
+  if ($("#ferr").dataset.mic) $("#ferr").textContent = $("#ferr").dataset.mic = "";
+  rs = null;
+  s.duration = Math.floor(acc);
+  if (!s.lines.length) {
+    sessions = sessions.filter((x) => x !== s);
+    if (active === s) {
+      active = null;
+      txt = m ? m.tr.slice() : [];
+      $("#tr").innerHTML =
+        '<span class="mut ph">Nothing was transcribed. Check the microphone and the spoken language, then try again.</span>';
+    }
+  } else {
+    s.status = "done";
+    if (active === s) renderTranscript();
+  }
+  renderSessions();
+  paintRec();
+  updateSave();
+  if (fatal) $("#ferr").textContent = fatal;
+}
+function paintTime() {
+  const t = $("#rtime"),
+    done = !rs && active?.kind === "recording" && active.duration != null;
+  t.textContent = rs ? fmtTime(elapsed()) : done ? fmtTime(active.duration) : "00:00";
+  t.title = done ? "Length of the recording" : "Recording length";
+}
+function paintRec() {
+  const b = $("#rec"),
+    st = !rs ? "idle" : rs.ending ? "ending" : rs.on ? "on" : "paused";
+  b.textContent = {
+    idle: "● Start recording",
+    on: "❚❚ Pause",
+    paused: "● Resume recording",
+    ending: "Finishing…",
+  }[st];
+  b.classList.toggle("on", st === "on");
+  b.setAttribute("aria-pressed", String(st === "on"));
+  b.disabled = st === "ending";
+  $("#done").disabled = !rs || st === "ending";
+  $("#slang").disabled = !!rs;
+  $("#play").disabled = !!rs;
+  $("#file").disabled = !!rs;
+  drop.classList.toggle("off", !!rs);
+  const t = $("#rtime");
+  t.classList.toggle("on", st === "on");
+  t.classList.toggle("paused", st === "paused");
+  paintTime();
+  $("#dl").classList.toggle(
+    "hide",
+    !(active && active.kind === "recording" && active.status === "done"),
+  );
+  status();
+}
+// The one-line status under the recording controls.
+function status() {
+  const sb = $("#simb");
+  let t = "",
+    on = false;
+  if (rs) {
+    on = rs.on;
+    t = rs.ending
+      ? "Finishing the transcript…"
+      : rs.on && !rs.mic
+        ? "Starting the microphone… allow access if the browser asks."
+        : rs.on
+          ? `${rs.heard ? "Hearing speech" : "Microphone on, listening"} in ${rs.s.langName}.`
+        : "Paused. Press Resume recording to continue, or Done recording to finish.";
+  } else if (tm) {
+    on = true;
+    t = live()
+      ? "Live agent · each Member line costs credits"
+      : "Simulating a call · replaying a recorded agent run";
+  } else if (active && active.status === "done")
+    t = `${active.kind === "recording" ? "Recording finished" : "Processed"} · ${summaryOf(active)}.`;
+  else if (live()) t = "Live agent · each Member line costs credits";
+  else if (!active)
+    t = "Press Start recording to capture a live call, upload a transcript, or replay the sample call.";
+  if (active?.notes.length && !rs) t += " " + active.notes.join(" ");
+  sb.className = "simb" + (on ? " on" : "");
+  sb.textContent = t;
+}
+$("#rec").onclick = () => {
+  if (!rs) startRecording();
+  else if (rs.ending) return;
+  else if (rs.on) pause();
+  else resume();
+};
+$("#done").onclick = finish;
+$("#dl").onclick = () => downloadSession(active);
+window.addEventListener("beforeunload", (e) => {
+  if (rs) e.preventDefault(); // warn before losing a recording in progress
+});
+
 function presets() {
   $("#presets").innerHTML = [
     "Summarize the call",
@@ -458,10 +1177,9 @@ function presets() {
 function ans(q) {
   q = q.toLowerCase();
   const ks = Object.keys(sug);
-  if (!m) return "Look up a member first.";
   if (/summar/.test(q))
     return ks.length
-      ? `Simulated summary (generated, not recorded): suggested resources so far are ${ks.map((k) => nameOf(catalog.get(k))).join("; ")}. ${i < txt.length ? "The call is still in progress." : ""}`
+      ? `Simulated summary (generated, not recorded): suggested resources so far are ${ks.map((k) => nameOf(catalog.get(k))).join("; ")}. ${rs || i < txt.length ? "The call is still in progress." : ""}`
       : "Nothing in the transcript yet to summarize.";
   if (/next|step/.test(q))
     return ks.length
@@ -471,7 +1189,7 @@ function ans(q) {
             return `${nameOf(r)}: ${r.eligibility ? "check eligibility, then " : ""}${r.url ? "review the program link with the member." : "no link available in the catalog."}`;
           })
           .join(" • ")
-      : "No suggestions yet. Play the transcript.";
+      : "No suggestions yet. Record, upload or replay a call.";
   if (/verif/.test(q))
     return ks.length
       ? ks
@@ -481,6 +1199,7 @@ function ans(q) {
           )
           .join(" • ")
       : "Nothing to verify yet.";
+  if (!m) return "Look up a member first.";
   if (/bill|due|balance/.test(q))
     return m.due
       ? `Recorded: $${m.due.toFixed(2)} due ${m.dd}. See the Member profile page for transactions.`
@@ -509,7 +1228,7 @@ function mkDraft() {
   dr = {
     intro: old
       ? old.intro
-      : `Hi ${m.name.split(" ")[0]}, here is a follow-up from your call today. These are options your representative reviewed with you. None is a guarantee of approval or coverage.`,
+      : `Hi${m ? " " + m.name.split(" ")[0] : ""}, here is a follow-up from your call today. These are options your representative reviewed with you. None is a guarantee of approval or coverage.`,
     // The member's message carries only each resource's description and link. Eligibility is shown
     // on the representative's cards and nowhere on the member side.
     items: Object.fromEntries(
@@ -517,7 +1236,7 @@ function mkDraft() {
     ),
     note: old
       ? old.note
-      : m.ap
+      : m?.ap
         ? `Reminder: your record lists “${m.ap}”. Nothing was booked on this call.`
         : "",
   };
@@ -684,7 +1403,11 @@ admin = createAdmin({
   setCode: (c) => (adminCode = c),
   onChange: () => {
     rec = null;
-    if (m) rst();
+    if (rs) status();
+    else if (active) {
+      rebuild();
+      setPlay(false);
+    } else if (m) rst();
     else setPlay(false);
     updateSave();
   },
@@ -700,4 +1423,6 @@ admin.onSave(() => {
   download(`${m.id}.json`, r.json);
   admin.setSave(true, `Downloaded ${m.id}.json. Put it in src/data/recorded/ and commit it.`);
 });
+paintRec();
 setPlay(false);
+draw();
