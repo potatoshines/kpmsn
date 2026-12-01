@@ -6,75 +6,120 @@ Developed by _The A Team_: Shin Aung, Aditya Sudarshan, Ash Htet, and Ayumi Herm
 
 Industry Partner: Kaiser Permanente
 
-A prototype call-support dashboard for health-plan customer-service representatives, paired with a one-way follow-up message for members. A representative looks up a member, follows a call transcript as it plays, reviews suggested resources, and sends only the items they approve to the member.
+A prototype dashboard for health-plan customer-service representatives. A rep looks up a member, follows the call transcript, reviews suggested resources, and sends the member a one-way follow-up with only the items they approve.
 
-> **Prototype.** All members, records, billing and transcripts are fictional, and call analysis uses an AI tagging agent (Gemini on Cloud Run). The public site only replays recorded agent runs; live agent calls need an admin code. Not affiliated with or connected to Kaiser Permanente or any live system.
+> **Prototype.** All members, records and transcripts are fictional. Call analysis uses an AI tagging agent (Gemini on Cloud Run). The public site only replays saved agent runs, so it costs nothing; live agent calls need an admin code. Not affiliated with or connected to Kaiser Permanente.
 
-## Features
+## What it does
 
-- Member lookup by ID, name or date of birth, with one-click sample members
-- **One public control: Recording.** Visitors press **Recording** to simulate a call. It replays a recorded run of the real AI agent (a saved file, see below), shows a **Simulating a call** badge while it plays, and sends nothing anywhere, so it costs nothing and cannot be abused. Member search only finds the three fictional members
-- **Admin console** (the 🔒 Admin button): unlock with an admin code that the server checks. It reveals Step, Reset, the sample/upload controls and a run-mode switch: **Recorded replay** (free) or **Live agent** (costs credits). It shows an agent-call meter and a **Save this run** button, and it locks itself if the server stops accepting the code
-- **AI tagging agent.** In Live agent mode each Member line is sent to a Gemini agent (Cloud Run service in `agent/`) that returns tags from the catalog's closed tag list, each with the member's words as evidence. A regular matcher turns tags into catalog resources, so the agent never sees the catalog and never decides eligibility
-- **Tagger status line** under the transcript says what produced the cards: "recorded agent run (model, date)", "Gemini agent", "simulated keyword rules", or why the keyword rules covered for the agent (call failed, code refused, limit reached)
-- **Privacy and safety:** the member's name, ID, phone, date of birth and address are redacted before any text leaves the browser; only Member lines are sent; profile tags (balance, social needs, conditions) are computed locally and never sent; calls fall back to the keyword rules on any failure, are cached, and are capped per page load and per day on the server
-- Resource suggestions in their own section under the concerns, each tagged **Call transcript** or **Member profile** (or both). Cards show the catalog's resource name, description, eligibility, program link and region; empty optional fields are left out, and a missing name or link is flagged
-- Member summary with a “More details” directory that jumps to sections of the member profile
-- Source filter on the suggestions (All, Call transcript, Member profile) with counts
-- Representative-controlled sharing: nothing reaches the member unless selected and sent. **Preview** opens a temporary window showing the member message as it will look, **Review** toggles a floating editor for the follow-up text, and **Send** delivers it
-- The member follow-up is a one-way message: each approved item shows its name, description and program link, and members cannot reply or ask questions
-- Member profile page with coverage, billing, transactions, appointments, care and support flags, and history
-- Keyboard and screen-reader friendly controls, light and dark themes
+**For everyone (public site)**
+
+- Look up one of three fictional members, pick a saved call in **Transcript**, and press **Recording** to replay it. Nothing is sent anywhere.
+- Suggested resources come from the catalog, each marked **Call transcript** or **Member profile**.
+- Cards warn the rep when something needs a second look:
+  - **⚠ Check the record**: the member says something the record contradicts (for example, a bill when the record shows $0 due).
+  - **⚠ Link unavailable**: the resource can still be shared, but the member's message leaves the link out.
+  - **No approved resource matches this call**: nothing from the call matched, so nothing is suggested.
+- **Review** opens the follow-up exactly as the member will see it. Edit the text in place, then **Save**, **Restore draft** or **Send now**. **Send** sends without reviewing.
+- Each card has a tiny usage number: how many times that resource has been suggested and dismissed (demo numbers). Hover it for details.
+- The member view shows the message: name, description and link for each approved item. Members can't reply.
+
+**For admins** (the lock icon, top right; the server checks the code)
+
+- **Live agent** mode sends each Member line to the agent (costs credits). **Recorded replay** stays free.
+- Load a `.txt` transcript, **Step**, **Reset**, and an agent-call meter.
+- **Tags from this run** (small, under the transcript) lists the tags for each Member line.
+- **Save this run** turns a live run into a free replay for everyone (see below).
+- Eval cases can mark a real catalog link as broken for that case only (`src/data/fixtures.json`).
 
 ## Run locally
 
-No build step. The app uses ES modules, so serve it over HTTP:
+No build step:
 
 ```bash
-npm start          # or: python3 -m http.server 5173
+npm start            # serves http://localhost:5173 and refreshes the saved-run list
+node --test tests/*.test.js
+npm run format       # Prettier (after npm install)
 ```
 
-Then open http://localhost:5173. Run `npm install && npm run format` to format with Prettier, `node --test` for the site tests, and `pytest agent` for the agent service tests (needs `pip install -r agent/requirements.txt pytest`). To test against the deployed agent from localhost, add `http://localhost:5173` to the service's `ALLOWED_ORIGINS`. The resource catalog is loaded from a CSV file, so opening `index.html` directly from disk will not work.
+Opening `index.html` straight from disk won't work; the catalog loads over HTTP. Agent tests: `pip install -r agent/requirements.txt pytest`, then `pytest agent`.
+
+## Transcript files
+
+One line per turn:
+
+```txt
+Rep: Thank you for calling Member Services. How can I help?
+Member: I got a medical bill and I can't afford the full amount right now.
+```
+
+Lines not starting with `Rep:` or `Member:` are skipped. Keep each line under 600 characters and the call under 100 lines.
+
+## Saving runs (how new calls reach the public site)
+
+1. Unlock the admin console and choose **Live agent**.
+2. Look up the member, pick a transcript or load a `.txt`, and play it to the end. Every Member line must be tagged by the agent; if one shows **keyword rules**, reset and run it again.
+3. Type a name in **Save as** (empty = the member's main run) and click **Save this run**. If a run with that name exists, you're asked before it's replaced.
+   - **Chrome / Edge:** the first save asks for `src/data/recorded/`; after that it writes there directly.
+   - **Other browsers:** the file downloads; move it into `src/data/recorded/`.
+4. Commit and push. It appears in everyone's Transcript list.
+
+Files are named `KP-100234.json` (main run, "Member's sample") or `KP-100234--profile-conflict.json` (named variant). `src/data/recorded/index.json` is the list the dropdown reads. It's rebuilt by `npm start`, by deploys and by direct saves, so don't edit it.
+
+Replaying a saved run is free. Re-running it live costs credits, so do that only to check whether an agent change alters the result.
+
+## Evaluation cases
+
+Test transcripts and their pass/fail criteria are in [tests/transcripts/](tests/transcripts/README.md). `tests/eval-cases.test.js` checks them with the keyword rules on every test run.
+
+`npm run links:check` requests every catalog link and writes `src/data/link-status.json`. Failed links get the **Link unavailable** treatment. Commit the file.
+
+## Usage counters (demo)
+
+Each card shows a tiny number: how many times the resource has been **suggested** (once per call) and **dismissed**. Hover it for details.
+
+- The starting numbers are made up, for the demo. They're in the catalog CSV's `times_suggested` and `times_dismissed` columns.
+- Calls in your browser tab add to them, so the numbers grow while you try the site. They go back to the made-up values in a new session.
+- Nothing is sent anywhere. Real shared counts would need a server (planned).
 
 ## Project structure
 
 ```
-index.html              Page markup (three views: workspace, profile, member chat)
-src/app.js              State, rendering and event handling
-src/card.js             Suggestion card rendering (optional fields, flags, escaping)
-src/data/kp_resource_opportunity_catalog.csv   Resource catalog (source of truth for resources)
-src/data/catalog.js     Loads and validates the catalog; matches tags to resources
-src/agent-client.js     Calls the tagging agent with the admin code, redacts identifiers, falls back to keyword rules
-src/admin.js            Admin console: server-checked unlock, run mode, call meter, save run
-src/recorded.js         Recorded-run file format, validation, loading
-src/data/recorded/      Recorded agent runs, one file per member (created from the admin console)
-src/config.js           Agent URL and limits (no secret; empty URL = keyword rules only)
-src/data/tag-rules.js   Keyword tagger: fallback for transcript lines, and the profile tags
-src/data/members.js     Mock members, transcripts and scenarios
-agent/                  Tagging service (FastAPI on Cloud Run) and the Python profile curator
-tests/                  Catalog, card and tag-rule tests (node --test)
-src/styles/base.css     Tokens, layout skeleton, core components
-src/styles/theme.css    Visual theme layer (loaded after base)
-docs/ARCHITECTURE.md    Data flow and extension points
+index.html                 Page markup: workspace, member profile, member view
+src/app.js                 State, rendering, events
+src/card.js                Suggestion cards (fields, warnings, escaping)
+src/admin.js               Admin console: unlock, run mode, call meter
+src/agent-client.js        Calls the agent; redacts identifiers; falls back to keyword rules
+src/recorded.js            Saved-run format, naming, validation, loading
+src/run-store.js           Writes saved runs straight into the project folder (Chrome/Edge)
+src/assistant.js           AI Assistant floating window (scripted replies)
+src/stats.js               Suggested/dismissed counters (demo numbers + this session)
+src/data/
+  kp_resource_opportunity_catalog.csv   The resource catalog (source of truth)
+  catalog.js               Loads the catalog, applies link status, matches tags
+  tag-rules.js             Keyword fallback, profile tags, record-conflict rules
+  members.js               Fictional members and their built-in transcripts
+  recorded/                Saved agent runs and index.json
+  link-status.json         Link check results (not part of the catalog)
+  fixtures.json            Per-eval-case overrides (e.g. an expired link for case 6)
+scripts/                   index-runs.mjs (saved-run list), check-links.mjs
+agent/                     Tagging service (FastAPI on Cloud Run)
+tests/                     Node tests; transcripts/ holds the eval cases
+docs/ARCHITECTURE.md       Data flow and extension points
 ```
 
-## Extending
+## Changing things
 
-- **Add or change a resource:** edit `src/data/kp_resource_opportunity_catalog.csv`. Columns: `resource_id`, `resource_name`, `description`, `matching_tags`, `eligibility_description`, `resource_url`, `region`. `resource_name` and `resource_url` are required (a card with either missing is flagged and cannot be added to a follow-up); `description`, `eligibility_description` and `region` may be empty. Tags in `matching_tags` are what the tagging agent's tags are matched against.
-- **Add a member or call:** add an object to `M` in `src/data/members.js`, with its transcript in `tr`, care gaps in `cg`, any social-needs result in `sn`, and a line in `SC`.
-- **Turn on the tagging agent:** deploy `agent/` to Cloud Run, then set `url` in `src/config.js`. See `docs/ARCHITECTURE.md`. The replies in `ans()` in `src/app.js` are still scripted.
+- **Resources:** edit the catalog CSV. Columns: `resource_id`, `resource_name`, `description`, `matching_tags`, `eligibility_description`, `resource_url`, `region`, plus `times_suggested` and `times_dismissed` (made-up demo usage numbers). A row without a name can't be shared. A row with a missing or bad link can, without the link. If you change tags, run `python3 agent/make_vocab.py` and redeploy the agent.
+- **Members:** add to `M` in `src/data/members.js` (`tr` transcript, `cg` care gaps, `sn` social needs) and a one-line scenario in `SC`.
+- **Record conflicts:** add a rule to `CONFLICTS` in `src/data/tag-rules.js`.
+- **Assistant replies:** `reply()` in `src/assistant.js` is still scripted.
 
 ## Deploying
 
-Push to `main` and enable Pages (Settings, Pages, Source: GitHub Actions). `.github/workflows/pages.yml` publishes the site.
+**Website:** push to `main`. GitHub Actions publishes it to Pages (Settings, Pages, Source: GitHub Actions).
 
-## Tagging agent: setup, access and cost
-
-**Who can spend money.** Serving the site is free (GitHub Pages). Only live agent calls cost, roughly a fraction of a cent each (one per Member line). The public site never makes them: **Recording** replays a saved run. Live calls need the admin code, which the **service** checks on every request (`ADMIN_CODE`); the code is not in this repo or the website. A service with no `ADMIN_CODE` refuses everything.
-
-**Layers of protection**, strongest first: the Cloud Run max-instances setting and the Google Cloud budget and quotas (hard limits); the admin code, with a lockout after repeated wrong codes; `DAILY_LIMIT` calls per UTC day, per running instance; and a per-page-load call cap in the browser. The in-memory counters reset when an instance restarts (it scales to zero when idle), so treat them as a second layer. Budget alerts only email; they do not stop spending.
-
-**Deploy** (Cloud Shell, from the `agent/` folder; `openssl rand -hex 24` makes a good code, and avoid commas in it):
+**Agent:** in Cloud Shell, from the `agent/` folder. First set the project with `gcloud config set project YOUR_PROJECT`. After the first deploy, `gcloud run deploy tag-agent --source . --region us-central1` updates the code and keeps your settings. First deploy:
 
 ```bash
 gcloud run deploy tag-agent --source . --region us-central1 \
@@ -83,26 +128,32 @@ gcloud run deploy tag-agent --source . --region us-central1 \
   --set-env-vars GOOGLE_GENAI_USE_ENTERPRISE=true,GOOGLE_CLOUD_PROJECT=YOUR_PROJECT,GOOGLE_CLOUD_LOCATION=global,MODEL=gemini-3.5-flash-lite,ADMIN_CODE=YOUR_CODE,DAILY_LIMIT=300,ALLOWED_ORIGINS=https://potatoshines.github.io
 ```
 
-`--allow-unauthenticated` only lets the browser reach the service; every endpoint that costs money still needs the admin code. To change the code later: `gcloud run services update tag-agent --region us-central1 --update-env-vars ADMIN_CODE=NEW_CODE`. To test from localhost, add `http://localhost:5173` to `ALLOWED_ORIGINS` (use `^@^ALLOWED_ORIGINS=a,b` syntax for a comma list). Run `python3 agent/make_vocab.py` and redeploy whenever the CSV's tags change. `pytest agent` tests the service with a stubbed model.
+- Make a code with `openssl rand -hex 24` (no commas). Change it later with `gcloud run services update tag-agent --region us-central1 --update-env-vars ADMIN_CODE=NEW_CODE`.
+- To use the agent from localhost, add `http://localhost:5173` to `ALLOWED_ORIGINS` (for a comma list: `'^@^ALLOWED_ORIGINS=a,b'`).
+- Check it: `curl <service URL>/health`.
 
-**Recording a run** (this is the only way new data reaches the public site):
+## Cost and safety
 
-1. Open the site, click **🔒 Admin**, enter the code, choose **Live agent**.
-2. Look up a member and press **Play (live agent)**; let the whole call finish. Every Member line must be tagged by the agent itself, not the fallback rules.
-3. Click **Save this run**. It downloads `KP-xxxxxx.json`. Put it in `src/data/recorded/` and commit it.
+- Only live agent calls cost money, a fraction of a cent per Member line. The public site never makes them.
+- Live calls need the admin code, which the service checks on every request. It's not in this repo. With no `ADMIN_CODE` set, the service refuses everything.
+- Limits, strongest first:
+  - Cloud Run max instances and your Google Cloud budget and quotas
+  - lockout after repeated wrong codes
+  - `DAILY_LIMIT` calls per day per instance (resets when the instance restarts)
+  - a per-page-load cap in the browser
 
-A recorded file is `{ version: 1, member, recordedAt, model, transcript: [["Rep"|"Member", text], ...], tags: { "<line number of each Member line>": [tags] } }`. Cards are recomputed from the tags and the current catalog, so catalog edits show up without re-recording. A missing, malformed or mismatched file shows a clear message instead of cards. Until a member has a recorded run, the public button says so.
+  Budget alerts only send email; they don't stop spending.
 
-**Demo data only:** the agent path must only ever receive fictional data. Real member data would need private endpoints, real authentication and a compliance review.
+- Before any text leaves the browser, the member's name, ID, phone, date of birth and address are removed. Only Member lines are sent; profile data never is.
+- **Fictional data only.** Real member data would need private endpoints, real authentication and a compliance review.
 
 ## Known limitations
 
-- Planned next, behind the admin code: transcript upload and editing with validation (plain `Rep:`/`Member:` lines, test transcripts as files in the repo), then speech-to-text with a Rep/Member speaker toggle.
-- The admin console hides controls in the page; the real gate is the server checking the code on every `/tag` call.
-
-- `app.js` is a single module; splitting it into transcript, assistant, profile and chat modules is the natural next refactor.
-- `theme.css` is a layer of overrides on `base.css` and could be consolidated into one stylesheet.
-- Tests cover the catalog, card rendering and tag rules; the page itself is not covered by automated browser tests.
+- The admin console only hides controls in the page; the real gate is the server checking the code.
+- Record conflicts catch the member contradicting the record, not the member denying something on it (for example, "we're fine on food now").
+- Members have no region, so the catalog's region is shown but not used for matching.
+- `app.js` is one large module, and `theme.css` overrides `base.css`; both are due for a split or merge.
+- No automated browser tests; tests cover the catalog, cards, tag rules, saved runs and eval cases.
 
 ## License
 

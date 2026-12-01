@@ -67,5 +67,5 @@ Tags must come from the catalog's `matching_tags` vocabulary (`catalog.vocabular
 
 Other replacements keep the same shapes:
 
-- Assistant replies: replace `ans()` (representative) with a model call.
+- Assistant replies: replace `reply()` in `src/assistant.js` with a model call.
 - Keep representatives in the loop: suggestions should never reach the member message without being selected and sent.

@@ -1,20 +1,34 @@
 // Member Service Navigator: workspace, profile and the one-way member follow-up message.
 // Two ways to run a call:
 //  - Public (default): the one Recording button replays a RECORDED run of the real agent
-//    (src/data/recorded/<member>.json, see recorded.js). Nothing is sent to the agent, so it is free.
+//    (src/data/recorded/<member>[--<variant>].json, see recorded.js), picked from the Transcript list.
+//    Nothing is sent to the agent, so it is free.
 //  - Admin (server-checked code, see admin.js): live agent calls on any transcript, plus saving a clean
 //    live run as a new recorded run. Live calls cost credits.
 // If the agent cannot be reached the keyword rules in data/tag-rules.js answer instead. Resources
 // come from data/kp_resource_opportunity_catalog.csv.
 import { M, SC } from "./data/members.js";
 import { loadCatalog, emptyCatalog, matchTags, normTag, humanTag } from "./data/catalog.js";
-import { RULES, tagLine, tagProfile, tagText, recordContext } from "./data/tag-rules.js";
-import { esc, escAttr, nameOf, isFlagged, cardParts } from "./card.js";
+import { RULES, tagProfile, tagText, recordContext, conflicts } from "./data/tag-rules.js";
+import { esc, escAttr, nameOf, isFlagged, cardParts, linkProblem } from "./card.js";
 import { createAgent } from "./agent-client.js";
 import { createAdmin } from "./admin.js";
-import { loadRun, runItems, buildRun } from "./recorded.js";
+import { createStats } from "./stats.js";
+import { loadRun, loadIndex, runsFor, runItems, buildRun, fileFor } from "./recorded.js";
+import { canWriteFolder, saveToFolder } from "./run-store.js";
 
 let adminCode = "";
+// Usage counters (demo): made-up starting numbers from the catalog plus this session's calls.
+const stats = createStats();
+let counted = new Set(); // resources already counted as suggested in this call
+// The tiny number on a card: times suggested (and dismissed, if any), explained on hover.
+function statHtml(k) {
+  const r = catalog.get(k);
+  if (!r) return "";
+  const v = stats.get(r),
+    tip = `Suggested ${v.suggested}× and dismissed ${v.dismissed}×`;
+  return `<span class="stat" title="${escAttr(tip)}" aria-label="${escAttr(tip)}">${v.suggested}${v.dismissed ? ` · ${v.dismissed}` : ""}</span>`;
+}
 const agent = createAgent({ getCode: () => adminCode });
 let admin; // created at the end of this file
 let m = null,
@@ -35,6 +49,22 @@ try {
   if (catalog.problems.length) console.warn("Resource catalog:\n" + catalog.problems.join("\n"));
 } catch (e) {
   catalogError = e.message;
+}
+// Eval-case fixtures (src/data/fixtures.json), keyed by run name such as "KP-100234--expired-link".
+// While that run or .txt is loaded, its link results are layered on the catalog (case 6 marks the
+// real FIN-01 link as expired); everything else uses the catalog as it is.
+const baseCatalog = catalog;
+let fixtures = {};
+try {
+  const r = await fetch(new URL("./data/fixtures.json", import.meta.url), { cache: "no-cache" });
+  if (r.ok) fixtures = await r.json();
+} catch {
+  /* no fixtures: every run uses the plain catalog */
+}
+function applyFixture(key) {
+  const fx = fixtures[key];
+  catalog =
+    fx?.links && baseCatalog.withLinkStatus ? baseCatalog.withLinkStatus(fx.links) : baseCatalog;
 }
 function show(v) {
   document.querySelectorAll("nav button").forEach((x) => {
@@ -57,8 +87,9 @@ document.addEventListener("click", (e) => {
   el.setAttribute("tabindex", "-1");
   el.focus({ preventScroll: true });
 });
-$("#samp").innerHTML =
-  `<option value="">Member’s sample</option><option value="x">Sample: unrelated call</option>`;
+// The recorded runs per member (src/data/recorded/index.json). null = the list could not be loaded,
+// and each member falls back to its main run file.
+let runIndex = (await loadIndex()).runs;
 function find() {
   const id = $("#qid").value.trim().toUpperCase(),
     n = $("#qn").value.trim().toLowerCase(),
@@ -76,6 +107,9 @@ function find() {
     return;
   }
   m = r;
+  rec = recP = null;
+  setUpl(null);
+  runFile = "";
   o.textContent = "Member found (fictional record).";
   rst();
   $("#sum").dataset.i = r.name
@@ -92,9 +126,73 @@ function find() {
       return `<div class="ent"><div class="d">${h.slice(0, 10)}</div><div><b>${t}</b><p>Recorded interaction${rel.length ? " · Related: " + rel.map(esc).join(", ") : ""}</p><p>Status: Closed</p></div></div>`;
     })
     .join("");
-  txt = r.tr.slice();
-  $("#tr").innerHTML = '<span class="mut">Transcript loaded. Press Play or Step.</span>';
   document.dispatchEvent(new CustomEvent("kp:member-changed")); // the AI Assistant starts a fresh chat
+  fillRuns();
+  pickRun($("#samp").value);
+}
+// The Transcript list: this member's recorded runs (main run first, then named variants). Members with
+// no recorded run get the built-in transcript, which an admin can run live and save as the first run.
+const runs = () => (m ? runsFor({ runs: runIndex }, m.id) : []);
+const UPL = "__loaded_file__";
+function fillRuns(keep) {
+  const s = $("#samp"),
+    list = runs();
+  s.innerHTML =
+    (upl ? `<option value="${UPL}">Loaded file</option>` : "") +
+    (list.length
+      ? list.map((x) => `<option value="${escAttr(x.file)}">${esc(x.name)}</option>`).join("")
+      : `<option value="">Built-in transcript (not recorded yet)</option>`);
+  if (upl) s.value = UPL;
+  else if (keep && list.some((x) => x.file === keep)) s.value = keep;
+  s.disabled = !m;
+}
+const runName = (file) => runs().find((x) => x.file === file)?.name || file;
+// Loads the chosen run. Its transcript becomes the call for both modes: Recorded replay plays its saved
+// tags, Live agent sends the same lines to the agent again (and costs credits).
+function loadRec(file) {
+  const mm = m;
+  return loadRun(m.id, file).then((r) => {
+    if (m !== mm || runFile !== file) return;
+    if (!r.ok) {
+      recP = null; // the next Play tries again
+      $("#ferr").textContent = r.error;
+      return;
+    }
+    rec = r.run;
+  });
+}
+// The note under the transcript: what is loaded right now, a .txt or a saved run.
+function showLoaded() {
+  applyFixture(upl ? upl.name.replace(/\.txt$/i, "") : runFile.replace(/\.json$/i, ""));
+  const t = upl
+    ? `Loaded ${upl.name} (${upl.lines.length} lines)`
+    : m
+      ? `Loaded “${runFile ? runName(runFile) : "Built-in transcript"}”`
+      : "";
+  $("#uplnote").hidden = !t;
+  $("#uplnote").textContent = t;
+}
+function pickRun(file) {
+  if (file === UPL) return; // the loaded file is already the current transcript
+  if (upl) {
+    setUpl(null); // choosing a saved run replaces the loaded file
+    fillRuns(file);
+  }
+  runFile = file;
+  rec = recTxt = null;
+  showLoaded();
+  $("#asavename").value = file && file.includes("--") ? runName(file) : "";
+  if (!file) {
+    recP = null;
+    rst();
+    $("#tr").innerHTML = '<span class="mut">Ready. Press Play or Step.</span>';
+    return;
+  }
+  recP = loadRec(file).then(() => {
+    if (rec?.file !== file) return;
+    rst();
+    $("#tr").innerHTML = `<span class="mut">Ready. Press ${live() ? "Play" : "Recording"}.</span>`;
+  });
 }
 function hl(s) {
   let o = esc(s);
@@ -116,18 +214,37 @@ function line() {
   $("#tr").insertAdjacentHTML("beforeend", `<p class="ln"><b>${w}:</b> ${hl(t)}</p>`);
   $("#tr").scrollTop = 1e5;
   if (w == "Member") {
-    if (live()) queueTagging(t);
-    else if (rec) {
+    if (live()) {
+      tagLog[i] = null; // waiting for the agent
+      queueTagging(t);
+    } else if (rec) {
+      tagLog[i] = { tags: rec.tags[i] || [] };
       applyTags(runItems(rec, i));
       draw();
     }
+    drawTags();
   }
-  if (i >= txt.length) updateSave();
+  if (i >= txt.length) {
+    updateSave();
+    draw(); // the call is over: shows the "no approved resource" note when nothing matched
+  }
 }
+// The whole transcript has played and every agent answer is in.
+const callDone = () => !!m && txt.length > 0 && i >= txt.length && !pending;
 // Live or recorded? Live needs the unlocked admin console with "Live agent" selected.
 const live = () => !!admin && admin.unlocked && admin.mode === "live";
-let rec = null, // the recorded run being replayed
+let rec = null, // the recorded run being replayed (or whose transcript is being run live)
+  recP = null, // its pending load
+  runFile = "", // the file picked in the Transcript list ("" = built-in transcript)
+  upl = null, // a .txt loaded from disk (admin, live): { name, lines }. Wins over runFile while set.
+  // Sets or clears the loaded file. While set, the file box keeps its name; clearing empties it.
+  setUpl = (v) => {
+    upl = v;
+    if (!v) $("#file").value = "";
+    showLoaded();
+  },
   recTxt = null,
+  tagLog = {}, // line number -> { tags, via } for "Tags from this run"; null while the agent answers
   loadingRec = false,
   runLog = {}, // live run: line number -> tags the agent returned
   runClean = true, // false as soon as one line was tagged by the fallback rules
@@ -157,7 +274,35 @@ function updateSave() {
     why =
       "Some lines used the fallback rules, so this is not a pure agent run. Reset and run again.";
   else if (!members.every((n) => runLog[n])) why = "Some Member lines have no agent result yet.";
-  admin.setSave(!why, why || `Ready: downloads ${m.id}.json for src/data/recorded/.`);
+  let ok = "";
+  if (!why) {
+    const f = fileFor(m.id, $("#asavename").value),
+      exists = runs().some((x) => x.file === f);
+    ok = `Ready: ${exists ? "replaces" : "saves"} ${f}${canWriteFolder() ? "" : " (downloads)"}.`;
+  }
+  admin.setSave(!why, why || ok);
+}
+$("#asavename").oninput = updateSave;
+// "Tags from this run": what the agent (or the recording) tagged on each Member line, as it plays.
+function drawTags() {
+  const ks = Object.keys(tagLog)
+    .map(Number)
+    .sort((a, b) => a - b);
+  $("#tagl").innerHTML = ks.length
+    ? ks
+        .map((n) => {
+          const e = tagLog[n],
+            q = txt[n - 1]?.[1] || "",
+            quote = q.length > 70 ? q.slice(0, 67) + "…" : q;
+          const tags = !e
+            ? '<span class="mut">waiting for the agent…</span>'
+            : e.tags.length
+              ? e.tags.map((t) => `<code>${esc(t)}</code>`).join(" ")
+              : '<span class="mut">no tags</span>';
+          return `<li><span class="tl-n">Line ${n}</span><span class="tl-q">“${esc(quote)}”</span><span class="tl-t">${tags}${e?.via ? ` <span class="tag v">${esc(e.via)}</span>` : ""}</span></li>`;
+        })
+        .join("")
+    : '<li class="mut">Tags appear here as Member lines play.</li>';
 }
 function download(name, text) {
   const a = document.createElement("a");
@@ -192,6 +337,11 @@ function queueTagging(t) {
       pending--;
       if (mode === "agent") runLog[turn] = items.map((x) => x.tag);
       else runClean = false;
+      tagLog[turn] = {
+        tags: items.map((x) => x.tag),
+        via: mode === "agent" ? "" : "keyword rules",
+      };
+      drawTags();
       applyTags(items);
       const st = $("#agentst");
       if (st && (mode === "fallback" || !st.dataset.mode || st.dataset.mode === "agent"))
@@ -242,6 +392,13 @@ function draw() {
     b.setAttribute("aria-pressed", String(b.dataset.flt == flt));
     b.querySelector(".n").textContent = cnt[b.dataset.flt];
   });
+  // Usage counters: once a call is playing, each resource counts once as suggested.
+  if (i > 0)
+    for (const k of ks)
+      if (!counted.has(k)) {
+        counted.add(k);
+        stats.hit(k, "suggested");
+      }
   const shown = ks.filter((k) => flt == "all" || sug[k][flt]);
   $("#sugs").innerHTML = catalogError
     ? `<p class="err">${esc(catalogError)} Resource suggestions are unavailable. If you opened index.html directly, run npm start instead.</p>`
@@ -250,11 +407,28 @@ function draw() {
           .map((k) => {
             const s = sug[k],
               on = sel.has(k),
-              { title, body, flagged } = cardParts(catalog.get(k));
-            return `<div class="card sug ${on ? "sel" : ""}">${title}<div class="tags">${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged ? "v" : ""}">${flagged ? "⚠ Incomplete catalog data" : on ? "✔ Selected for follow-up" : "● Potentially relevant"}</span></div>${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
+              r = catalog.get(k),
+              { title, body, flagged, noLink } = cardParts(r),
+              clash = s.tr ? conflicts(s.tt, m) : [];
+            const state = flagged
+              ? "⚠ Incomplete catalog data"
+              : on
+                ? "✔ Selected for follow-up"
+                : clash.length
+                  ? "⚠ Check the record"
+                  : noLink
+                    ? "⚠ Link unavailable"
+                    : "● Potentially relevant";
+            return `<div class="card sug ${on ? "sel" : ""}">${title}${statHtml(k)}<div class="tags">${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
           })
           .join("")
-      : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;
+      : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : callDone() ? "" : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;
+  // Abstain: the whole call played and nothing the member said matched an approved resource.
+  if (!catalogError && callDone() && !tk.length && flt != "pf")
+    $("#sugs").insertAdjacentHTML(
+      "afterbegin",
+      `<p class="abst" role="status"><b>No approved resource matches this call.</b> Nothing is suggested from the transcript. Tell the member no matching program was found in the approved directory; do not refer them to a program from memory.</p>`,
+    );
   // One concern per member line that produced a suggestion, in call order.
   const lines = new Map();
   tk.forEach((k) => {
@@ -267,15 +441,23 @@ function draw() {
     ? [...lines]
         .sort((a, b) => a[0] - b[0])
         .map(([, g], n) => {
-          const tags = [...g.tags];
-          return `<div class="ent"><div class="d"><span class="tag ${n ? "v" : ""}">${n ? "Also raised" : "Main concern"}</span></div><div><b>${esc(tags.slice(0, 3).map(humanTag).join(" · "))}</b><p>“${esc(g.quote)}”</p><p>${esc(recordContext(tags, m))}</p><p>Related resources: ${g.ids.map((k) => esc(nameOf(catalog.get(k)))).join("; ")}</p></div></div>`;
+          const tags = [...g.tags],
+            clash = conflicts(tags, m);
+          return `<div class="ent"><div class="d"><span class="tag ${n ? "v" : ""}">${n ? "Also raised" : "Main concern"}</span></div><div><b>${esc(tags.slice(0, 3).map(humanTag).join(" · "))}</b><p>“${esc(g.quote)}”</p><p>${esc(recordContext(tags, m))}</p>${clash.map((c) => `<p class="flag">⚠ Profile and call disagree: ${esc(c)}</p>`).join("")}<p>Related resources: ${g.ids.map((k) => esc(nameOf(catalog.get(k)))).join("; ")}</p></div></div>`;
         })
         .join("")
     : "None yet.";
   $("#pend").innerHTML = sel.size
-    ? "<ul>" + [...sel].map((k) => `<li>${esc(nameOf(catalog.get(k)))}</li>`).join("") + "</ul>"
+    ? "<ul>" +
+      [...sel]
+        .map((k) => {
+          const r = catalog.get(k);
+          return `<li>${esc(nameOf(r))}${linkProblem(r) ? ' <span class="flag">(sent without a link)</span>' : ""}</li>`;
+        })
+        .join("") +
+      "</ul>"
     : "Nothing selected.";
-  $("#prev").disabled = $("#rv").disabled = $("#send").disabled = !sel.size;
+  $("#rv").disabled = $("#send").disabled = !sel.size;
 }
 $("#sgf").onclick = (e) => {
   const b = e.target.closest("button");
@@ -290,9 +472,10 @@ $("#sugs").onclick = (e) => {
   if (x) {
     delete sug[x];
     sel.delete(x);
+    // Dismissals count only for suggestions counted in this call, so dismissed never exceeds suggested.
+    if (counted.has(x)) stats.hit(x, "dismissed");
   }
   draw();
-  if (!$("#rev").classList.contains("hide")) sel.size ? review("sync") : closeRev();
 };
 // Start over for the current transcript: profile-based suggestions come back, call-based ones clear.
 function clr() {
@@ -301,12 +484,15 @@ function clr() {
   runLog = {};
   runClean = true;
   pending = 0;
+  tagLog = {};
+  drawTags();
   const st = $("#agentst");
   if (st) ((st.dataset.mode = ""), (st.textContent = live() && !agent.enabled ? STATUS.rules : ""));
   sug = {};
   sel = new Set();
+  counted = new Set();
   dr = null;
-  closeRev();
+  if ($("#rvd").open) $("#rvd").close();
   if (!m) return;
   applyTags(tagProfile(m));
 }
@@ -316,7 +502,7 @@ function rst() {
   setPlay(false);
   $("#ferr").textContent = "";
   $("#prevbox").textContent = "";
-  if (m) txt = m.tr.slice();
+  if (m) txt = (upl ? upl.lines : rec ? rec.transcript : m.tr).map((l) => [...l]);
   clr();
   draw();
   $("#tr").innerHTML = '<span class="mut">Transcript reset.</span>';
@@ -362,18 +548,17 @@ $("#play").onclick = async () => {
     return;
   }
   if (!live()) {
+    if (!runFile) {
+      $("#ferr").textContent =
+        "No recorded run exists for this member yet. An admin needs to record one from the admin console.";
+      return;
+    }
     if (loadingRec) return;
-    if (!rec || rec.member !== m.id) {
+    if (!rec || rec.file !== runFile) {
       loadingRec = true;
-      const r = await loadRun(m.id);
+      await (recP ||= loadRec(runFile));
       loadingRec = false;
-      if (!r.ok) {
-        rec = null;
-        $("#ferr").textContent =
-          r.error + (r.missing ? " An admin needs to record one from the admin console." : "");
-        return;
-      }
-      rec = r.run;
+      if (!rec || rec.file !== runFile) return;
     }
     $("#ferr").textContent = "";
     if (txt !== recTxt || i === 0 || i >= txt.length) {
@@ -383,66 +568,48 @@ $("#play").onclick = async () => {
       $("#tr").innerHTML = "";
       const st = $("#agentst");
       st.dataset.mode = "recorded";
-      st.textContent = `Tagging: recorded agent run${rec.model ? " (" + rec.model + ")" : ""}, ${rec.recordedAt.slice(0, 10)}`;
+      st.textContent = `Tagging: recorded agent run “${runName(rec.file)}”${rec.model ? " (" + rec.model + ")" : ""}, ${rec.recordedAt.slice(0, 10)}`;
     }
   }
   setPlay(true);
   tm = setInterval(line, 1600);
 };
-$("#samp").onchange = (e) => {
-  if (!live()) {
-    $("#ferr").textContent =
-      "Switch to Live agent mode in the admin console to use another transcript.";
-    return;
-  }
-  if (!m) {
-    $("#ferr").textContent = "Look up a member first.";
-    return;
-  }
-  clr();
-  txt =
-    e.target.value == "x"
-      ? [
-          ["Rep", "How can I help?"],
-          ["Member", "I just want to update my phone number."],
-        ]
-      : m.tr.slice();
-  draw();
-  $("#tr").innerHTML = '<span class="mut">Sample loaded. Press Play.</span>';
-};
-$("#file").onchange = (e) => {
+$("#samp").onchange = (e) => m && pickRun(e.target.value);
+// Loading a .txt makes it the current transcript (the Transcript list shows "Loaded file") until a
+// saved run is picked, another member is looked up, or the mode switches to replay. Reset replays it
+// from the start. The file box keeps the file's name while it is loaded.
+$("#file").onchange = async (e) => {
   const f = e.target.files[0];
   $("#ferr").textContent = "";
-  if (!f) return;
-  if (!live()) {
-    $("#ferr").textContent = "Switch to Live agent mode in the admin console to load a transcript.";
-    return;
-  }
-  if (!m) {
-    $("#ferr").textContent = "Look up a member first.";
-    return;
-  }
-  if (!/\.txt$/i.test(f.name)) {
-    $("#ferr").textContent = "Unsupported file type. Please use a .txt sample file.";
-    return;
-  }
-  f.text().then((t) => {
-    const ls = t
-      .split(/\r?\n/)
-      .map((l) => l.match(/^(Rep|Member):\s*(.+)$/i))
-      .filter(Boolean);
-    if (!ls.length) {
-      $("#ferr").textContent = "No “Rep:” or “Member:” lines found. Check the file format.";
-      return;
-    }
-    txt = ls.map((x) => [x[1][0].toUpperCase() == "R" ? "Rep" : "Member", x[2]]);
-    clr();
-    draw();
-    $("#tr").innerHTML =
-      '<span class="mut">Loaded ' +
-      txt.length +
-      " lines. Suggestions will update on playback.</span>";
+  if (!f) return setUpl(null); // the file choice was cleared
+  // On any problem the box is emptied again; a file loaded earlier stays loaded (see the note).
+  const fail = (msg) => {
+    e.target.value = "";
+    $("#ferr").textContent = msg;
+  };
+  if (!live()) return fail("Switch to Live agent mode in the admin console to load a transcript.");
+  if (!m) return fail("Look up a member first.");
+  if (!/\.txt$/i.test(f.name)) return fail("Unsupported file type. Please use a .txt sample file.");
+  const ls = (await f.text())
+    .split(/\r?\n/)
+    .map((l) => l.match(/^(Rep|Member):\s*(.+)$/i))
+    .filter(Boolean);
+  if (!ls.length) return fail("No “Rep:” or “Member:” lines found. Check the file format.");
+  setUpl({
+    name: f.name,
+    lines: ls.map((x) => [x[1][0].toUpperCase() == "R" ? "Rep" : "Member", x[2]]),
   });
+  fillRuns();
+  rst();
+  // "KP-100871--profile-conflict.txt" -> Save as "Profile conflict"; warn if it names another member.
+  const x = /^([A-Za-z0-9-]+?)--(.+)\.txt$/i.exec(f.name);
+  const nm = (x ? x[2] : f.name.replace(/\.txt$/i, "")).replace(/[-_]+/g, " ").trim();
+  $("#asavename").value = nm ? nm[0].toUpperCase() + nm.slice(1) : "";
+  updateSave();
+  if (x && x[1].toUpperCase() !== m.id)
+    $("#ferr").textContent =
+      `This file is named for ${x[1].toUpperCase()}, but ${m.name} (${m.id}) is looked up. Look up ${x[1].toUpperCase()} first if that is the intended member.`;
+  $("#tr").innerHTML = '<span class="mut">Ready. Press Play.</span>';
 };
 // Read-only view of the call for the AI Assistant (src/assistant.js), which lives in its own file and
 // never changes anything here. The call works the same with or without it.
@@ -473,61 +640,6 @@ function mkDraft() {
         : "",
   };
 }
-const hidden = (id) => $(id).classList.contains("hide");
-function closeRev(back) {
-  $("#rev").classList.add("hide");
-  $("#rev").innerHTML = "";
-  $("#rv").setAttribute("aria-expanded", "false");
-  if (back) $("#rv").focus();
-}
-// Floating editor. mode: "open" focuses the first field, "sync" re-renders without moving focus,
-// "stay" re-renders and keeps focus inside the panel.
-function review(mode = "open") {
-  mkDraft();
-  const fld = (lab, f, v, rows, k) =>
-    `<label>${lab}<textarea rows="${rows}" data-f="${f}"${k ? ` data-k="${k}"` : ""}>${esc(v)}</textarea></label>`;
-  const top = hidden("#rev") ? 0 : $("#rev .rv-b").scrollTop;
-  $("#rev").classList.remove("hide");
-  $("#rv").setAttribute("aria-expanded", "true");
-  $("#rev").innerHTML =
-    `<div class="rv-h"><h3>Review and edit</h3><button class="ghost" data-act="close" aria-label="Close editor">Close ✕</button></div><div class="rv-b"><p class="mut">The assistant drafted this message. Edit any text; the member receives exactly what is shown here. Resource names and program links stay as approved.</p>` +
-    fld("Opening message", "intro", dr.intro, 3) +
-    [...sel]
-      .map(
-        (k) =>
-          `<fieldset><legend>${esc(nameOf(catalog.get(k)))}</legend>${fld("Description", "d", dr.items[k].d, 3, k)}<button data-rm="${k}">Remove from follow-up</button></fieldset>`,
-      )
-      .join("") +
-    fld("Closing note (optional)", "note", dr.note, 2) +
-    `</div><div class="rv-f"><button data-act="reset">Restore assistant draft</button><button class="p" data-act="close">Done</button></div>`;
-  $("#rev .rv-b").scrollTop = top;
-  if (mode == "open") $("#rev textarea").focus();
-  else if (mode == "stay") $("#rev").focus();
-}
-$("#rev").oninput = (e) => {
-  const t = e.target,
-    f = t.dataset.f;
-  if (!dr || !f) return;
-  if (t.dataset.k) dr.items[t.dataset.k][f] = t.value;
-  else dr[f] = t.value;
-};
-$("#rev").onclick = (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  if (b.dataset.rm) {
-    sel.delete(b.dataset.rm);
-    draw();
-    sel.size ? review("stay") : closeRev(true);
-  } else if (b.dataset.act == "reset") {
-    dr = null;
-    review("stay");
-  } else if (b.dataset.act == "close") closeRev(true);
-};
-$("#rev").onkeydown = (e) => e.key == "Escape" && closeRev(true);
-$("#rv").onclick = () => {
-  if (!sel.size) return;
-  hidden("#rev") ? review() : closeRev();
-};
 // The follow-up exactly as it will be delivered: edited text, trimmed, empty parts left out.
 function final() {
   const t = (x) => x.trim();
@@ -552,18 +664,81 @@ function fuHtml(f) {
     (f.note ? `<div class="b">${nl(f.note)}</div>` : "")
   );
 }
-// Preview: a temporary window showing the member chat as it will look after sending.
-const pv = $("#pvd");
-const pvClose = () => (pv.close ? pv.close() : pv.removeAttribute("open"));
-$("#prev").onclick = () => {
-  if (!sel.size) return;
+// Review: the member's message, rendered as it will be delivered, with the text editable in place.
+// Edits go straight into the draft, so closing and reopening keeps them until Send or Restore draft.
+const rvd = $("#rvd");
+const ed = (f, v, ph, lab, k) =>
+  `<div class="ed" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${escAttr(lab)}" data-ph="${escAttr(ph)}" data-f="${f}"${k ? ` data-k="${k}"` : ""}>${esc(v)}</div>`;
+function reviewHtml() {
+  return (
+    `<div class="b">${ed("intro", dr.intro, "Add an opening message", "Opening message")}</div>` +
+    [...sel]
+      .map((k) => {
+        const r = catalog.get(k),
+          n = nameOf(r);
+        return `${r.url ? "" : `<p class="rvw">⚠ Not shown to the member: the program link is unavailable (${esc(linkProblem(r))}). This resource is sent without a link.</p>`}<div class="b"><div class="bh"><b>${esc(n)}</b><button class="ghost rm" data-rm="${k}" aria-label="Remove ${escAttr(n)} from follow-up" title="Remove from follow-up">✕</button></div>${ed("d", dr.items[k].d, "Add a description", `Description for ${n}`, k)}${r.url ? `<a href="${escAttr(r.url)}" target="_blank" rel="noopener">Open program link</a>` : ""}</div>`;
+      })
+      .join("") +
+    `<div class="b">${ed("note", dr.note, "Add a closing note (optional)", "Closing note")}</div>`
+  );
+}
+function review() {
   mkDraft();
-  $("#pvc").innerHTML = fuHtml(final());
-  if (pv.showModal) pv.showModal();
-  else pv.setAttribute("open", "");
+  const top = rvd.scrollTop;
+  $("#rvc").innerHTML = reviewHtml();
+  rvd.scrollTop = top;
+}
+const rvClose = () => (rvd.close ? rvd.close() : rvd.removeAttribute("open"));
+// Edits are kept only when the representative clicks Save (or sends). Closing with ✕, Esc or a click
+// outside goes back to the last saved draft. "Restore draft" always means the assistant's original.
+let savedDr = null;
+const rvDiscard = () => {
+  if (savedDr) dr = savedDr;
+  savedDr = null;
+  rvClose();
 };
-$("#pvx").onclick = pvClose;
-pv.onclick = (e) => e.target == pv && pvClose();
+$("#rv").onclick = () => {
+  if (!sel.size) return;
+  review();
+  savedDr = structuredClone(dr);
+  if (rvd.showModal) rvd.showModal();
+  else rvd.setAttribute("open", "");
+};
+$("#rvc").oninput = (e) => {
+  const t = e.target.closest(".ed");
+  if (!t || !dr) return;
+  const v = t.innerText.replace(/\n$/, "");
+  if (!v.trim()) t.innerHTML = ""; // keeps the placeholder visible once a field is cleared
+  if (t.dataset.k) dr.items[t.dataset.k].d = v;
+  else dr[t.dataset.f] = v;
+};
+$("#rvc").onclick = (e) => {
+  const b = e.target.closest("[data-rm]");
+  if (!b) return;
+  sel.delete(b.dataset.rm);
+  draw();
+  sel.size ? review() : rvClose();
+};
+$("#rvr").onclick = () => {
+  dr = null;
+  review();
+};
+$("#rvv").onclick = () => {
+  savedDr = null;
+  rvClose();
+  $("#prevbox").textContent = "Draft saved. Not sent yet.";
+};
+$("#rvs").onclick = () => {
+  savedDr = null;
+  rvClose();
+  sendFollowUp();
+};
+$("#rvx").onclick = rvDiscard;
+rvd.onclick = (e) => e.target == rvd && rvDiscard();
+rvd.oncancel = (e) => {
+  e.preventDefault();
+  rvDiscard();
+};
 $("#send").onclick = () => sel.size && sendFollowUp();
 function sendFollowUp() {
   if (!sel.size) return;
@@ -571,7 +746,6 @@ function sendFollowUp() {
   const f = final();
   $("#mc").innerHTML = fuHtml(f);
   dr = null;
-  closeRev();
   $("#prevbox").textContent = "Sent (simulated) as a one-way message to the member.";
   show("mb");
 }
@@ -633,21 +807,58 @@ admin = createAdmin({
   agent,
   setCode: (c) => (adminCode = c),
   onChange: () => {
-    rec = null;
+    if (upl && !live()) {
+      setUpl(null); // a loaded file has no saved tags, so it cannot be replayed
+      fillRuns(runFile);
+    }
     if (m) rst();
     else setPlay(false);
     updateSave();
   },
 });
-admin.onSave(() => {
+// Save this run: written straight into src/data/recorded/ where the browser allows it (Chrome, Edge),
+// otherwise downloaded. Either way the Transcript list picks it up (see recorded.js).
+admin.onSave(async () => {
   const r = buildRun({
     member: m.id,
+    name: $("#asavename").value,
     transcript: txt.map((l) => [...l]),
     tagsByTurn: runLog,
     model: agent.budget?.model,
   });
   if (!r.ok) return admin.setSave(false, "Could not save: " + r.error);
-  download(`${m.id}.json`, r.json);
-  admin.setSave(true, `Downloaded ${m.id}.json. Put it in src/data/recorded/ and commit it.`);
+  let note = "";
+  const ask = (f) =>
+    window.confirm(
+      `${f} already exists.
+
+Replace it with this run? The saved run is overwritten (git history keeps the old one).`,
+    );
+  if (canWriteFolder()) {
+    admin.setSave(false, "Saving…");
+    const s = await saveToFolder(r.file, r.json, ask);
+    if (s.ok) {
+      runIndex = (await loadIndex()).runs;
+      setUpl(null); // the loaded file is now a saved run: select it
+      fillRuns(r.file);
+      runFile = r.file;
+      showLoaded();
+      rec = recP = null; // loaded again on the next replay
+      const bad = s.problems.length ? ` Skipped invalid files: ${s.problems.join("; ")}` : "";
+      return admin.setSave(
+        true,
+        `${s.replaced ? "Replaced" : "Saved"} ${r.file} in src/data/recorded/ and updated the list. Commit and push it to publish.${bad}`,
+      );
+    }
+    if (s.cancelled) return admin.setSave(true, "Save cancelled. Nothing was written.");
+    note = s.error + " ";
+  }
+  if (runs().some((x) => x.file === r.file) && !ask(r.file))
+    return admin.setSave(true, "Save cancelled. Nothing was written.");
+  download(r.file, r.json);
+  admin.setSave(
+    true,
+    `${note}Downloaded ${r.file}. Put it in src/data/recorded/; it is listed after the next npm start or push.`,
+  );
 });
 setPlay(false);

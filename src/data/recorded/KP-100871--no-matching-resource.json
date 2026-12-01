@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "member": "KP-100871",
+  "name": "No matching resource",
+  "recordedAt": "2026-12-01T17:09:29.731Z",
+  "model": "gemini-3.5-flash-lite",
+  "transcript": [
+    [
+      "Member",
+      "I need help finding a local program that repairs wheelchair ramps at home."
+    ],
+    [
+      "Rep",
+      "What area should we look in?"
+    ],
+    [
+      "Member",
+      "Region B."
+    ],
+    [
+      "Rep",
+      "I'll check the approved resource directory."
+    ]
+  ],
+  "tags": {
+    "1": [],
+    "3": []
+  }
+}

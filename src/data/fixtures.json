@@ -1,0 +1,6 @@
+{
+  "KP-100234--expired-link": {
+    "about": "Eval case 6: Medical Financial Assistance (FIN-01) is matched, but its link is treated as expired.",
+    "links": { "FIN-01": { "ok": false, "fixture": true, "error": "expired" } }
+  }
+}

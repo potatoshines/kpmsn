@@ -6,9 +6,12 @@
   "private": true,
   "license": "MIT",
   "scripts": {
+    "prestart": "node scripts/index-runs.mjs",
     "start": "npx serve . -l 5173",
+    "runs:index": "node scripts/index-runs.mjs",
     "format": "prettier --write .",
-    "export:members": "node -e \"import('./src/data/members.js').then(m => console.log(JSON.stringify(m.M)))\" > agent/out/members.export.json"
+    "export:members": "node -e \"import('./src/data/members.js').then(m => console.log(JSON.stringify(m.M)))\" > agent/out/members.export.json",
+    "links:check": "node scripts/check-links.mjs"
   },
   "devDependencies": {
     "prettier": "^3.3.0"

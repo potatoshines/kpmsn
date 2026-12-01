@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "member": "KP-100871",
+  "name": "Caregiver context",
+  "recordedAt": "2026-12-01T15:15:17.570Z",
+  "model": "gemini-3.5-flash-lite",
+  "transcript": [
+    [
+      "Rep",
+      "Thank you for calling Member Services, this is Dana. How can I help today?"
+    ],
+    [
+      "Member",
+      "Hi, my neighbor Bill drove me over to the clinic this morning, so I figured I'd call while I'm here."
+    ],
+    [
+      "Rep",
+      "Of course. What's going on?"
+    ],
+    [
+      "Member",
+      "It's about my wife, Grace. Since her stroke in August I'm the one doing everything for her: bathing, meals, her medicines, getting up with her three or four times a night."
+    ],
+    [
+      "Member",
+      "Money isn't the problem, I can afford all of it fine. Her prescriptions already come by home delivery and that's all set up."
+    ],
+    [
+      "Rep",
+      "It sounds like you've taken on a lot. How are you holding up?"
+    ],
+    [
+      "Member",
+      "Honestly, I'm worn out. I haven't slept a full night in weeks and I snap at her, then I feel terrible about it. I don't know how much longer I can keep this up on my own."
+    ],
+    [
+      "Member",
+      "Even the electric lift chair the hospital sent home, I'm the one who has to move her in and out of it. I quit smoking thirty years ago and I've never felt this run down."
+    ],
+    [
+      "Rep",
+      "Thank you for telling me. Is there anyone else who helps out?"
+    ],
+    [
+      "Member",
+      "Our daughter visits monthly, but she lives in Sacramento. Is there anything for someone in my position, somebody to talk to, or a group of people going through the same thing?"
+    ],
+    [
+      "Rep",
+      "Let me look at what's available for you."
+    ]
+  ],
+  "tags": {
+    "2": [],
+    "4": [
+      "caregiver_support",
+      "family_caregiving"
+    ],
+    "5": [
+      "home_delivery"
+    ],
+    "7": [
+      "caregiver_burnout"
+    ],
+    "8": [
+      "caregiver_support"
+    ],
+    "10": [
+      "caregiver_support"
+    ]
+  }
+}

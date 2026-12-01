@@ -22,7 +22,8 @@ Rules:
 - source "transcript": only when the MEMBER says or clearly implies the need. Representative lines are never evidence.
 - source "profile": only when the profile data directly shows it.
 - Every item needs a short evidence quote (member's words or the profile field). No evidence, no tag.
-- Do not guess eligibility. Do not infer conditions the data does not state. Return [] if nothing applies."""
+- Do not guess eligibility. Do not infer conditions the data does not state. Return [] if nothing applies.
+- If the member's need is not covered by any tag in the list, return no tag for it. Never substitute a loosely related or general tag (such as community_resource_navigation) for a specific need the list does not cover."""
 
 SCHEMA = {
     "type": "object",

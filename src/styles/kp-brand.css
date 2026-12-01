@@ -678,111 +678,11 @@ button.sm {
   margin-bottom: 8px;
 }
 
-/* ---------- Follow-up editor: floating panel, toggled by the Review button ---------- */
-.rev {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  width: min(460px, calc(100vw - 24px));
-  max-height: min(80vh, 720px);
-  background: var(--card);
-  border: 1px solid var(--bd);
-  border-radius: 12px;
-  box-shadow: 0 16px 48px rgba(13, 28, 61, 0.28);
-}
-.rev.hide {
-  display: none;
-}
-.rv-h,
-.rv-f {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 16px;
-}
-.rv-h {
-  border-bottom: 1px solid var(--bd);
-}
-.rv-f {
-  justify-content: flex-end;
-  border-top: 1px solid var(--bd);
-}
-.rv-b {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 4px 16px 16px;
-}
-.rev h3 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-.rev label {
-  display: block;
-  margin: 12px 0 0;
-}
-.rev textarea {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  padding: 8px 12px;
-  background: var(--card);
-  color: var(--tx);
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.5;
-  resize: vertical;
-}
-.rev fieldset {
-  min-width: 0;
-  margin: 16px 0 0;
-  padding: 4px 14px 14px;
-  border: 1px solid var(--bd);
-  border-radius: 8px;
-}
-.rev legend {
-  padding: 0 6px;
-  font-weight: 700;
-}
-.rev fieldset > button {
-  margin-top: 10px;
-}
-
-/* ---------- Review button chevron (dropdown cue) ---------- */
-#rv {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-#rv .chev {
-  flex: none;
-  transition: transform 0.15s;
-}
-#rv[aria-expanded="true"] .chev {
-  transform: rotate(180deg);
-}
-#rv[aria-expanded="true"] {
-  background: var(--pg);
-}
-@media (prefers-reduced-motion: reduce) {
-  #rv .chev {
-    transition: none;
-  }
-}
-
-/* ---------- Preview window ---------- */
-#pvd {
-  width: min(520px, calc(100vw - 24px));
-  max-height: 90vh;
-  padding: 0;
+/* ---------- Review: floating editor that shows the message as the member will see it ---------- */
+#rvd {
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 16px 20px 0;
   overflow: auto;
   background: var(--card);
   color: var(--tx);
@@ -790,30 +690,104 @@ button.sm {
   border-radius: 12px;
   box-shadow: 0 20px 60px rgba(13, 28, 61, 0.35);
 }
-#pvd::backdrop {
+#rvd::backdrop {
   background: rgba(13, 28, 61, 0.55);
 }
-.pvin {
-  padding: 16px 20px 20px;
-}
-.pvh {
+.rvh {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.pvh h2 {
+.rvh h2 {
   margin: 0;
   font-size: 17px;
 }
-#pvd .phone {
-  margin: 8px 0 0;
+#rvx {
+  min-width: 36px;
+  padding: 4px 10px;
+}
+.rvn {
+  margin: 6px 0 0;
+}
+#rvd .phone {
+  margin: 12px 0 0;
   max-width: none;
 }
-#pvd .phone .chat {
+#rvd .phone .chat {
   max-height: none;
   min-height: 0;
   overflow: visible;
+}
+/* Footer stays visible while the message scrolls. */
+.rvf {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 12px -20px 0;
+  padding: 12px 20px 16px;
+  background: var(--card);
+  border-top: 1px solid var(--bd);
+}
+#rvr {
+  margin-right: auto;
+}
+/* Editable text looks like plain message text until hovered or focused. */
+/* A faint tint derived from the bubble's text color, so it reads in light and dark themes. */
+#rvc .ed {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  outline: 1px dashed transparent;
+  white-space: pre-wrap;
+  cursor: text;
+  transition:
+    outline-color 0.12s,
+    background 0.12s;
+}
+#rvc .ed:hover {
+  outline-color: var(--bd);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+#rvc .ed:focus {
+  outline: 2px solid var(--pri);
+  background: var(--card);
+  color: var(--tx);
+}
+#rvc .ed:empty::before {
+  content: attr(data-ph);
+  opacity: 0.6;
+  font-style: italic;
+}
+#rvc .bh {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+#rvc .rm {
+  flex: none;
+  min-height: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.55;
+}
+#rvc .rm:hover,
+#rvc .rm:focus-visible {
+  opacity: 1;
+}
+#rvc .b > a {
+  display: inline-block;
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #rvc .ed {
+    transition: none;
+  }
 }
 
 /* ---------- Suggestion source filter and tags ---------- */
@@ -862,4 +836,141 @@ button.sm {
 }
 .sug p.lnk a {
   font-weight: 600;
+}
+
+/* ---------- Tags from this run: what was tagged on each Member line ---------- */
+/* Low-key: closed by default, a small muted line that only draws attention on hover. */
+.tagl {
+  margin-top: 6px;
+}
+.tagl summary {
+  display: inline-block;
+  cursor: pointer;
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.7;
+}
+.tagl summary::-webkit-details-marker {
+  display: none;
+}
+.tagl summary::after {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin: 0 0 2px 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+.tagl[open] summary::after {
+  margin-bottom: -1px;
+  transform: rotate(-135deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tagl summary::after {
+    transition: none;
+  }
+}
+.tagl summary:hover,
+.tagl summary:focus-visible,
+.tagl[open] summary {
+  opacity: 1;
+}
+.tagl ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+}
+.tagl li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--bd);
+  font-size: 13px;
+}
+.tagl li:last-child {
+  border-bottom: 0;
+}
+.tagl .tl-n {
+  grid-row: span 2;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.tagl .tl-q {
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+.tagl .tl-t {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.tagl code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: 12px;
+}
+#asavename {
+  width: 14em;
+  max-width: 100%;
+}
+
+/* ---------- Evaluation outcomes: abstain note, record conflicts, links left out ---------- */
+.abst {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--bd);
+  border-radius: 8px;
+  color: var(--tx);
+  font-size: 14px;
+}
+.ent p.flag {
+  background: var(--ag);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+#pend .flag {
+  font-size: 12px;
+  font-weight: 500;
+}
+#rvc .rvw {
+  margin: 8px 0 -2px;
+  color: var(--amb);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* What is loaded (a saved run or a .txt): a small note under the transcript. */
+.uplnote {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  /* A muted red that reads in both themes: a little warmer than the grey notes around it. */
+  color: color-mix(in srgb, #d32f2f 60%, var(--mut));
+}
+.uplnote[hidden] {
+  display: none;
+}
+
+/* Shared usage counter on a suggestion card: tiny, muted, explained on hover. */
+.sug .stat {
+  margin-left: 6px;
+  color: var(--mut);
+  font-size: 10px;
+  font-weight: 400;
+  opacity: 0.75;
+  vertical-align: super;
+  cursor: help;
+  white-space: nowrap;
+}
+.sug .stat:empty {
+  display: none;
 }

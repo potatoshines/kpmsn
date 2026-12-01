@@ -105,3 +105,72 @@ test("loadRun: missing, broken, invalid, wrong member and unsafe ids", async () 
   assert.equal((await loadRun("../secret", async () => (asked = true))).ok, false);
   assert.equal(asked, false);
 });
+
+test("variant names map to file names and back", async () => {
+  const { slug, fileFor, memberOfFile, runLabel, MAIN_NAME } = await import("../src/recorded.js");
+  assert.equal(slug("Unrelated call (negative)!"), "unrelated-call-negative");
+  assert.equal(fileFor("KP-1", ""), "KP-1.json");
+  assert.equal(fileFor("KP-1", "Member’s sample"), "KP-1.json");
+  assert.equal(fileFor("KP-1", "Unrelated call"), "KP-1--unrelated-call.json");
+  assert.equal(memberOfFile("KP-1--unrelated-call.json"), "KP-1");
+  assert.equal(memberOfFile("KP-1.json"), "KP-1");
+  assert.equal(memberOfFile("index.json"), null);
+  assert.equal(memberOfFile("README.md"), null);
+  assert.equal(memberOfFile("KP-1--Bad Name.json"), null);
+  assert.equal(runLabel("KP-1.json", "ignored"), MAIN_NAME);
+  assert.equal(runLabel("KP-1--unrelated-call.json"), "Unrelated call");
+  assert.equal(
+    runLabel("KP-1--unrelated-call.json", "Unrelated call (neg)"),
+    "Unrelated call (neg)",
+  );
+});
+
+test("buildRun names the file and buildIndex lists valid runs, main first", async () => {
+  const { buildIndex } = await import("../src/recorded.js");
+  const base = {
+    member: "KP-1",
+    transcript: good().transcript,
+    tagsByTurn: good().tags,
+    model: "m",
+  };
+  const main = buildRun(base),
+    neg = buildRun({ ...base, name: "Unrelated call" });
+  assert.equal(main.file, "KP-1.json");
+  assert.equal(main.run.name, undefined);
+  assert.equal(neg.file, "KP-1--unrelated-call.json");
+  assert.equal(neg.run.name, "Unrelated call");
+  const { index, problems } = buildIndex([
+    { file: neg.file, raw: neg.run },
+    { file: main.file, raw: main.run },
+    { file: "KP-2.json", raw: { ...main.run } }, // member mismatch
+    { file: "README.md", raw: {} },
+  ]);
+  assert.deepEqual(index.runs["KP-1"], [
+    { file: "KP-1.json", name: "Member’s sample" },
+    { file: "KP-1--unrelated-call.json", name: "Unrelated call" },
+  ]);
+  assert.equal(index.runs["KP-2"], undefined);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /KP-2\.json/);
+});
+
+test("loadRun loads a named variant and refuses another member's file", async () => {
+  const run = buildRun({
+    member: "KP-1",
+    name: "Neg",
+    transcript: good().transcript,
+    tagsByTurn: good().tags,
+  }).run;
+  let asked = "";
+  const fetchFn = async (u) => (
+    (asked = String(u)),
+    { ok: true, status: 200, json: async () => run }
+  );
+  const r = await loadRun("KP-1", "KP-1--neg.json", fetchFn);
+  assert.equal(r.ok, true);
+  assert.equal(r.run.file, "KP-1--neg.json");
+  assert.equal(r.run.name, "Neg");
+  assert.match(asked, /KP-1--neg\.json$/);
+  assert.equal((await loadRun("KP-1", "KP-2.json", fetchFn)).ok, false);
+  assert.equal((await loadRun("KP-1", "../x.json", fetchFn)).ok, false);
+});

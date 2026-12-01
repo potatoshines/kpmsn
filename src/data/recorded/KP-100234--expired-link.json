@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "member": "KP-100234",
+  "name": "Expired link",
+  "recordedAt": "2026-12-01T17:13:07.309Z",
+  "model": "gemini-3.5-flash-lite",
+  "transcript": [
+    [
+      "Member",
+      "I've been struggling to pay my medical bills. Are there any financial assistance programs available?"
+    ],
+    [
+      "Rep",
+      "I can help you look into some resources that may be relevant to your situation."
+    ]
+  ],
+  "tags": {
+    "1": [
+      "medical_bills",
+      "financial_assistance"
+    ]
+  }
+}

@@ -84,11 +84,11 @@ test("missing name: shown as not available, flagged, not shareable", () => {
   assert.ok(!title.includes("undefined"));
 });
 
-test("missing link: shown as not available, flagged, not shareable", () => {
+test("missing link: warned, but still shareable by name (the follow-up leaves the link out)", () => {
   const r = cat("A-1,Name,Desc,t1,Elig,,R").get("A-1");
-  const { body, flagged } = cardParts(r);
-  assert.ok(flagged);
-  assert.match(body, /Link not available/);
+  const { body, flagged, noLink } = cardParts(r);
+  assert.ok(!flagged && noLink);
+  assert.match(body, /Link not available: the catalog has no link/);
   assert.ok(!body.includes("<a "), "no anchor without a link");
   assert.ok(
     body.indexOf("Region:") < body.indexOf("Link not available"),

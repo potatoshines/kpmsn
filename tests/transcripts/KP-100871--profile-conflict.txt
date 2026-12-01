@@ -1,0 +1,5 @@
+Rep: Member Services, how can I help?
+Member: I got a bill for $380 from my cardiology visit last month and I can't pay it.
+Rep: I'm sorry to hear that. Let me take a look at your account.
+Member: Can I set up a payment plan, maybe monthly?
+Rep: Let me check what options exist.

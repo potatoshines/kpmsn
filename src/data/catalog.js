@@ -1,13 +1,21 @@
 // Resource catalog: reads kp_resource_opportunity_catalog.csv and turns each row into the shape the
 // representative cards use. The CSV is the single source of truth; nothing from it is copied into code.
 //
-//   resource_id, resource_name, description, matching_tags, eligibility_description, resource_url, region
+//   resource_id, resource_name, description, matching_tags, eligibility_description, resource_url, region,
+//   times_suggested, times_dismissed (made-up demo usage numbers, see src/stats.js; optional)
 //
-// Required: resource_name and resource_url. When either is missing the card says so and is flagged.
+// Required: resource_name. Without it the card is flagged and cannot be shared.
+// resource_url: when it is missing, not a web address, or marked unreachable in link-status.json, the
+// resource is still suggested and can be shared by name and description, but the link is left out of
+// the member's follow-up and the representative sees a warning.
 // Optional: description, eligibility_description and region. When empty the card leaves them out.
+// Eval cases can mark a real row's link as broken for that case only (src/data/fixtures.json); the
+// catalog file itself is never changed for testing.
 // matching_tags is what the tagging agent's tags are matched against (see matchTags).
 
 export const CATALOG_URL = new URL("./kp_resource_opportunity_catalog.csv", import.meta.url);
+// Link validation results (scripts/check-links.mjs). Not part of the dataset; optional.
+export const LINK_STATUS_URL = new URL("./link-status.json", import.meta.url);
 
 const COLUMNS = [
   "resource_id",
@@ -22,6 +30,7 @@ const ISSUE_TEXT = {
   name_missing: "resource_name is empty",
   link_missing: "resource_url is empty",
   link_invalid: "resource_url is not a valid http(s) link",
+  link_unreachable: "resource_url failed the last link check",
 };
 
 // Spreadsheet exports often write "empty" as N/A, null or nan; treat those as empty too.
@@ -106,7 +115,13 @@ export function normalizeRow(raw) {
     description: clean(raw.description),
     eligibility: clean(raw.eligibility_description),
     url,
+    badUrl: rawUrl && !url ? rawUrl : "", // shown to the representative as text, never as a link
+    linkNote: "",
     region: clean(raw.region),
+    uses: {
+      suggested: Math.max(0, parseInt(raw.times_suggested, 10) || 0),
+      dismissed: Math.max(0, parseInt(raw.times_dismissed, 10) || 0),
+    },
     tags: [
       ...new Set(
         String(raw.matching_tags ?? "")
@@ -134,7 +149,8 @@ export function emptyCatalog() {
 
 // Throws when the file cannot be used at all. Row-level problems never throw: the row is kept and
 // flagged (missing name or link) or skipped (no id, duplicate id), and a note goes into `problems`.
-export function buildCatalog(text) {
+// linkStatus: { checkedAt, links: { "<resource_id>": { ok: false, code?, error?, checkedAt? } } }
+export function buildCatalog(text, linkStatus) {
   const table = parseCsv(text);
   if (!table.length) throw new Error("The catalog file is empty.");
   const head = table[0].map((h) => h.trim().toLowerCase());
@@ -155,6 +171,16 @@ export function buildCatalog(text) {
       problems.push(`${r.id}: duplicate resource_id, later row skipped.`);
       return;
     }
+    const ls = linkStatus?.links?.[r.id];
+    if (r.url && ls && ls.ok === false) {
+      r.badUrl = r.url;
+      r.url = "";
+      r.issues.push("link_unreachable");
+      const why = ls.code ? `HTTP ${ls.code}` : String(ls.error || "no response"),
+        when = String(ls.checkedAt || linkStatus.checkedAt || "").slice(0, 10);
+      r.linkNote = ls.fixture ? why : when ? `${why}, checked ${when}` : why;
+      r.linkFixture = !!ls.fixture;
+    }
     if (r.issues.length)
       problems.push(`${r.id}: ${r.issues.map((i) => ISSUE_TEXT[i]).join("; ")}.`);
     if (!r.tags.length) problems.push(`${r.id}: no matching_tags, so it can never be suggested.`);
@@ -172,13 +198,21 @@ export function buildCatalog(text) {
     problems,
     get: (id) => byId.get(id),
     idsForTag: (t) => byTag.get(normTag(t)) || [],
+    // The same catalog with extra link results on top (an eval case's fixture).
+    withLinkStatus: (links) =>
+      buildCatalog(text, { ...linkStatus, links: { ...(linkStatus?.links || {}), ...links } }),
   };
 }
 
-export async function loadCatalog(url = CATALOG_URL) {
-  const res = await fetch(url);
+export async function loadCatalog(url = CATALOG_URL, statusUrl = LINK_STATUS_URL) {
+  const [res, ls] = await Promise.all([
+    fetch(url),
+    fetch(statusUrl, { cache: "no-cache" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+  ]);
   if (!res.ok) throw new Error(`The catalog file could not be loaded (HTTP ${res.status}).`);
-  return buildCatalog(await res.text());
+  return buildCatalog(await res.text(), ls);
 }
 
 // Which catalog rows do these tags select? A row is selected when it shares at least one tag, and

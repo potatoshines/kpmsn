@@ -1,5 +1,10 @@
-# Recorded agent runs
+# Saved agent runs
 
-One file per member, `KP-xxxxxx.json`, created from the admin console (Admin, Live agent, Play to the end,
-Save this run) and committed here. The public **Recording** button replays these files; nothing is sent to the
-agent. Format and rules: see "Recording a run" in the top-level README. Fictional data only.
+Each file is one call the agent tagged live, saved so anyone can replay it for free.
+
+- `KP-100234.json` is the member's main run, shown as **Member's sample**.
+- `KP-100234--<name>.json` is a named variant, such as an eval case.
+- `index.json` is the list the Transcript dropdown reads. It's generated, so don't edit it.
+
+To add one, use **Save this run** in the admin console, then commit and push. Steps are in the main
+README under "Saving runs". Fictional data only.

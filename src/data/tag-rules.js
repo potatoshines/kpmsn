@@ -69,3 +69,38 @@ export function recordContext(tags, m) {
   if (has(/diabet/)) return `On record: ${m.cond}`;
   return `On record: ${m.plan}`;
 }
+
+// Where what the member says on the call contradicts the member record. These are not resolved
+// automatically: the card and the concern are flagged so the representative checks before offering
+// anything. Each rule: transcript tags it applies to, a test on the record, and what to tell the rep.
+export const CONFLICTS = [
+  {
+    re: /^(medical_bills|outstanding_balance|payment_difficulty|payment_plans|installment_payments|high_medical_costs)$/,
+    when: (m) => !(m.due > 0),
+    text: () =>
+      "The member mentions a bill or balance, but the record shows no amount due. Confirm the bill (date, amount, provider) before offering billing help.",
+  },
+  {
+    re: /diabet|blood_sugar/,
+    when: (m) => !/diabet/i.test(m.cond || ""),
+    text: (m) =>
+      `The member mentions diabetes, but the record lists ${m.cond ? `“${m.cond}”` : "no conditions"}. Confirm who this is for before offering diabetes resources.`,
+  },
+  {
+    re: /^(prescription_refills|automatic_refills|prescription_delivery|medication_access)$/,
+    when: (m) => !m.meds || /^none/i.test(m.meds),
+    text: () =>
+      "The member mentions prescriptions, but the record lists no medications. Confirm which prescription before offering pharmacy services.",
+  },
+];
+// Conflict messages for a set of transcript tags (empty when the record agrees).
+export const conflicts = (tags, m) =>
+  m
+    ? [
+        ...new Set(
+          CONFLICTS.filter((c) => c.when(m) && tags.some((t) => c.re.test(t))).map((c) =>
+            c.text(m),
+          ),
+        ),
+      ]
+    : [];
