@@ -88,10 +88,17 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 **Recording a run** (this is the only way new data reaches the public site):
 
 1. Open the site, click **🔒 Admin**, enter the code, choose **Live agent**.
-2. Look up a member and press **Play (live agent)**; let the whole call finish. Every Member line must be tagged by the agent itself, not the fallback rules.
-3. Click **Save this run**. It downloads `KP-xxxxxx.json`. Put it in `src/data/recorded/` and commit it.
+2. Look up a member, pick a transcript in the **Transcript** list (or load a `.txt`), and press **Play (live agent)**; let the whole call finish. Every Member line must be tagged by the agent itself, not the fallback rules.
+3. Type a name in **Save as** (leave it empty for the member's main run) and click **Save this run**.
+   - Chrome or Edge: the first save asks for the `src/data/recorded/` folder; after that the file is written there directly and the Transcript list updates at once.
+   - Other browsers: the file downloads. Put it in `src/data/recorded/`; `npm start` (or `npm run runs:index`) lists it.
+4. Commit and push the file. The deploy rebuilds the list, and the public site can replay it.
 
-A recorded file is `{ version: 1, member, recordedAt, model, transcript: [["Rep"|"Member", text], ...], tags: { "<line number of each Member line>": [tags] } }`. Cards are recomputed from the tags and the current catalog, so catalog edits show up without re-recording. A missing, malformed or mismatched file shows a clear message instead of cards. Until a member has a recorded run, the public button says so.
+Files are `KP-xxxxxx.json` (the main run, shown as "Member's sample") and `KP-xxxxxx--<name>.json` for named variants such as eval cases. Saving the same name again replaces that file. `src/data/recorded/index.json` is the list the Transcript menu reads; it is rebuilt automatically, so never edit it by hand.
+
+A recorded file is `{ version: 1, member, name?, recordedAt, model, transcript: [["Rep"|"Member", text], ...], tags: { "<line number of each Member line>": [tags] } }`. Cards are recomputed from the tags and the current catalog, so catalog edits show up without re-recording. A missing, malformed or mismatched file shows a clear message instead of cards (and is left out of the list). For admins, **Tags from this run** under the transcript shows what was tagged on each Member line.
+
+Re-running a saved transcript in **Live agent** mode costs credits again; it is for checking whether an agent change alters the tags. Replaying it in **Recorded replay** is free.
 
 **Demo data only:** the agent path must only ever receive fictional data. Real member data would need private endpoints, real authentication and a compliance review.
 

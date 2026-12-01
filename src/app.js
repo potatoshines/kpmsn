@@ -1,7 +1,8 @@
 // Member Service Navigator: workspace, profile and the one-way member follow-up message.
 // Two ways to run a call:
 //  - Public (default): the one Recording button replays a RECORDED run of the real agent
-//    (src/data/recorded/<member>.json, see recorded.js). Nothing is sent to the agent, so it is free.
+//    (src/data/recorded/<member>[--<variant>].json, see recorded.js), picked from the Transcript list.
+//    Nothing is sent to the agent, so it is free.
 //  - Admin (server-checked code, see admin.js): live agent calls on any transcript, plus saving a clean
 //    live run as a new recorded run. Live calls cost credits.
 // If the agent cannot be reached the keyword rules in data/tag-rules.js answer instead. Resources
@@ -12,7 +13,8 @@ import { RULES, tagLine, tagProfile, tagText, recordContext } from "./data/tag-r
 import { esc, escAttr, nameOf, isFlagged, cardParts } from "./card.js";
 import { createAgent } from "./agent-client.js";
 import { createAdmin } from "./admin.js";
-import { loadRun, runItems, buildRun } from "./recorded.js";
+import { loadRun, loadIndex, runsFor, runItems, buildRun, fileFor } from "./recorded.js";
+import { canWriteFolder, saveToFolder } from "./run-store.js";
 
 let adminCode = "";
 const agent = createAgent({ getCode: () => adminCode });
@@ -57,8 +59,9 @@ document.addEventListener("click", (e) => {
   el.setAttribute("tabindex", "-1");
   el.focus({ preventScroll: true });
 });
-$("#samp").innerHTML =
-  `<option value="">Member’s sample</option><option value="x">Sample: unrelated call</option>`;
+// The recorded runs per member (src/data/recorded/index.json). null = the list could not be loaded,
+// and each member falls back to its main run file.
+let runIndex = (await loadIndex()).runs;
 function find() {
   const id = $("#qid").value.trim().toUpperCase(),
     n = $("#qn").value.trim().toLowerCase(),
@@ -76,6 +79,8 @@ function find() {
     return;
   }
   m = r;
+  rec = recP = null;
+  runFile = "";
   o.textContent = "Member found (fictional record).";
   rst();
   $("#sum").dataset.i = r.name
@@ -92,9 +97,53 @@ function find() {
       return `<div class="ent"><div class="d">${h.slice(0, 10)}</div><div><b>${t}</b><p>Recorded interaction${rel.length ? " · Related: " + rel.map(esc).join(", ") : ""}</p><p>Status: Closed</p></div></div>`;
     })
     .join("");
-  txt = r.tr.slice();
-  $("#tr").innerHTML = '<span class="mut">Transcript loaded. Press Play or Step.</span>';
   presets();
+  fillRuns();
+  pickRun($("#samp").value);
+}
+// The Transcript list: this member's recorded runs (main run first, then named variants). Members with
+// no recorded run get the built-in transcript, which an admin can run live and save as the first run.
+const runs = () => (m ? runsFor({ runs: runIndex }, m.id) : []);
+function fillRuns(keep) {
+  const s = $("#samp"),
+    list = runs();
+  s.innerHTML = list.length
+    ? list.map((x) => `<option value="${escAttr(x.file)}">${esc(x.name)}</option>`).join("")
+    : `<option value="">Built-in transcript (not recorded yet)</option>`;
+  if (keep && list.some((x) => x.file === keep)) s.value = keep;
+  s.disabled = !m;
+}
+const runName = (file) => runs().find((x) => x.file === file)?.name || file;
+// Loads the chosen run. Its transcript becomes the call for both modes: Recorded replay plays its saved
+// tags, Live agent sends the same lines to the agent again (and costs credits).
+function loadRec(file) {
+  const mm = m;
+  return loadRun(m.id, file).then((r) => {
+    if (m !== mm || runFile !== file) return;
+    if (!r.ok) {
+      recP = null; // the next Play tries again
+      $("#ferr").textContent = r.error;
+      return;
+    }
+    rec = r.run;
+  });
+}
+function pickRun(file) {
+  runFile = file;
+  rec = recTxt = null;
+  $("#asavename").value = file && file.includes("--") ? runName(file) : "";
+  if (!file) {
+    recP = null;
+    rst();
+    $("#tr").innerHTML = '<span class="mut">Built-in transcript loaded. Press Play or Step.</span>';
+    return;
+  }
+  recP = loadRec(file).then(() => {
+    if (rec?.file !== file) return;
+    rst();
+    $("#tr").innerHTML =
+      `<span class="mut">Loaded “${esc(runName(file))}”. Press ${live() ? "Play" : "Recording"}.</span>`;
+  });
 }
 function hl(s) {
   let o = esc(s);
@@ -116,18 +165,25 @@ function line() {
   $("#tr").insertAdjacentHTML("beforeend", `<p class="ln"><b>${w}:</b> ${hl(t)}</p>`);
   $("#tr").scrollTop = 1e5;
   if (w == "Member") {
-    if (live()) queueTagging(t);
-    else if (rec) {
+    if (live()) {
+      tagLog[i] = null; // waiting for the agent
+      queueTagging(t);
+    } else if (rec) {
+      tagLog[i] = { tags: rec.tags[i] || [] };
       applyTags(runItems(rec, i));
       draw();
     }
+    drawTags();
   }
   if (i >= txt.length) updateSave();
 }
 // Live or recorded? Live needs the unlocked admin console with "Live agent" selected.
 const live = () => !!admin && admin.unlocked && admin.mode === "live";
-let rec = null, // the recorded run being replayed
+let rec = null, // the recorded run being replayed (or whose transcript is being run live)
+  recP = null, // its pending load
+  runFile = "", // the file picked in the Transcript list ("" = built-in transcript)
   recTxt = null,
+  tagLog = {}, // line number -> { tags, via } for "Tags from this run"; null while the agent answers
   loadingRec = false,
   runLog = {}, // live run: line number -> tags the agent returned
   runClean = true, // false as soon as one line was tagged by the fallback rules
@@ -157,7 +213,35 @@ function updateSave() {
     why =
       "Some lines used the fallback rules, so this is not a pure agent run. Reset and run again.";
   else if (!members.every((n) => runLog[n])) why = "Some Member lines have no agent result yet.";
-  admin.setSave(!why, why || `Ready: downloads ${m.id}.json for src/data/recorded/.`);
+  let ok = "";
+  if (!why) {
+    const f = fileFor(m.id, $("#asavename").value),
+      exists = runs().some((x) => x.file === f);
+    ok = `Ready: ${exists ? "replaces" : "saves"} ${f}${canWriteFolder() ? "" : " (downloads)"}.`;
+  }
+  admin.setSave(!why, why || ok);
+}
+$("#asavename").oninput = updateSave;
+// "Tags from this run": what the agent (or the recording) tagged on each Member line, as it plays.
+function drawTags() {
+  const ks = Object.keys(tagLog)
+    .map(Number)
+    .sort((a, b) => a - b);
+  $("#tagl").innerHTML = ks.length
+    ? ks
+        .map((n) => {
+          const e = tagLog[n],
+            q = txt[n - 1]?.[1] || "",
+            quote = q.length > 70 ? q.slice(0, 67) + "…" : q;
+          const tags = !e
+            ? '<span class="mut">waiting for the agent…</span>'
+            : e.tags.length
+              ? e.tags.map((t) => `<code>${esc(t)}</code>`).join(" ")
+              : '<span class="mut">no tags</span>';
+          return `<li><span class="tl-n">Line ${n}</span><span class="tl-q">“${esc(quote)}”</span><span class="tl-t">${tags}${e?.via ? ` <span class="tag v">${esc(e.via)}</span>` : ""}</span></li>`;
+        })
+        .join("")
+    : '<li class="mut">Tags appear here as Member lines play.</li>';
 }
 function download(name, text) {
   const a = document.createElement("a");
@@ -192,6 +276,11 @@ function queueTagging(t) {
       pending--;
       if (mode === "agent") runLog[turn] = items.map((x) => x.tag);
       else runClean = false;
+      tagLog[turn] = {
+        tags: items.map((x) => x.tag),
+        via: mode === "agent" ? "" : "keyword rules",
+      };
+      drawTags();
       applyTags(items);
       const st = $("#agentst");
       if (st && (mode === "fallback" || !st.dataset.mode || st.dataset.mode === "agent"))
@@ -300,6 +389,8 @@ function clr() {
   runLog = {};
   runClean = true;
   pending = 0;
+  tagLog = {};
+  drawTags();
   const st = $("#agentst");
   if (st) ((st.dataset.mode = ""), (st.textContent = live() && !agent.enabled ? STATUS.rules : ""));
   sug = {};
@@ -315,7 +406,7 @@ function rst() {
   setPlay(false);
   $("#ferr").textContent = "";
   $("#prevbox").textContent = "";
-  if (m) txt = m.tr.slice();
+  if (m) txt = rec ? rec.transcript.map((l) => [...l]) : m.tr.slice();
   clr();
   draw();
   $("#tr").innerHTML = '<span class="mut">Transcript reset.</span>';
@@ -361,18 +452,17 @@ $("#play").onclick = async () => {
     return;
   }
   if (!live()) {
+    if (!runFile) {
+      $("#ferr").textContent =
+        "No recorded run exists for this member yet. An admin needs to record one from the admin console.";
+      return;
+    }
     if (loadingRec) return;
-    if (!rec || rec.member !== m.id) {
+    if (!rec || rec.file !== runFile) {
       loadingRec = true;
-      const r = await loadRun(m.id);
+      await (recP ||= loadRec(runFile));
       loadingRec = false;
-      if (!r.ok) {
-        rec = null;
-        $("#ferr").textContent =
-          r.error + (r.missing ? " An admin needs to record one from the admin console." : "");
-        return;
-      }
-      rec = r.run;
+      if (!rec || rec.file !== runFile) return;
     }
     $("#ferr").textContent = "";
     if (txt !== recTxt || i === 0 || i >= txt.length) {
@@ -382,33 +472,13 @@ $("#play").onclick = async () => {
       $("#tr").innerHTML = "";
       const st = $("#agentst");
       st.dataset.mode = "recorded";
-      st.textContent = `Tagging: recorded agent run${rec.model ? " (" + rec.model + ")" : ""}, ${rec.recordedAt.slice(0, 10)}`;
+      st.textContent = `Tagging: recorded agent run “${runName(rec.file)}”${rec.model ? " (" + rec.model + ")" : ""}, ${rec.recordedAt.slice(0, 10)}`;
     }
   }
   setPlay(true);
   tm = setInterval(line, 1600);
 };
-$("#samp").onchange = (e) => {
-  if (!live()) {
-    $("#ferr").textContent =
-      "Switch to Live agent mode in the admin console to use another transcript.";
-    return;
-  }
-  if (!m) {
-    $("#ferr").textContent = "Look up a member first.";
-    return;
-  }
-  clr();
-  txt =
-    e.target.value == "x"
-      ? [
-          ["Rep", "How can I help?"],
-          ["Member", "I just want to update my phone number."],
-        ]
-      : m.tr.slice();
-  draw();
-  $("#tr").innerHTML = '<span class="mut">Sample loaded. Press Play.</span>';
-};
+$("#samp").onchange = (e) => m && pickRun(e.target.value);
 $("#file").onchange = (e) => {
   const f = e.target.files[0];
   $("#ferr").textContent = "";
@@ -689,21 +759,44 @@ admin = createAdmin({
   agent,
   setCode: (c) => (adminCode = c),
   onChange: () => {
-    rec = null;
     if (m) rst();
     else setPlay(false);
     updateSave();
   },
 });
-admin.onSave(() => {
+// Save this run: written straight into src/data/recorded/ where the browser allows it (Chrome, Edge),
+// otherwise downloaded. Either way the Transcript list picks it up (see recorded.js).
+admin.onSave(async () => {
   const r = buildRun({
     member: m.id,
+    name: $("#asavename").value,
     transcript: txt.map((l) => [...l]),
     tagsByTurn: runLog,
     model: agent.budget?.model,
   });
   if (!r.ok) return admin.setSave(false, "Could not save: " + r.error);
-  download(`${m.id}.json`, r.json);
-  admin.setSave(true, `Downloaded ${m.id}.json. Put it in src/data/recorded/ and commit it.`);
+  let note = "";
+  if (canWriteFolder()) {
+    admin.setSave(false, "Saving…");
+    const s = await saveToFolder(r.file, r.json);
+    if (s.ok) {
+      runIndex = (await loadIndex()).runs;
+      fillRuns(r.file);
+      runFile = r.file;
+      rec = recP = null; // loaded again on the next replay
+      const bad = s.problems.length ? ` Skipped invalid files: ${s.problems.join("; ")}` : "";
+      return admin.setSave(
+        true,
+        `${s.replaced ? "Replaced" : "Saved"} ${r.file} in src/data/recorded/ and updated the list. Commit and push it to publish.${bad}`,
+      );
+    }
+    if (s.cancelled) return admin.setSave(true, "Save cancelled. Nothing was written.");
+    note = s.error + " ";
+  }
+  download(r.file, r.json);
+  admin.setSave(
+    true,
+    `${note}Downloaded ${r.file}. Put it in src/data/recorded/; it is listed after the next npm start or push.`,
+  );
 });
 setPlay(false);
