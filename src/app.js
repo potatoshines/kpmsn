@@ -8,14 +8,7 @@
 // If the agent cannot be reached the keyword rules in data/tag-rules.js answer instead. Resources
 // come from data/kp_resource_opportunity_catalog.csv.
 import { M, SC } from "./data/members.js";
-import {
-  loadCatalog,
-  emptyCatalog,
-  matchTags,
-  normTag,
-  humanTag,
-  isTestRow,
-} from "./data/catalog.js";
+import { loadCatalog, emptyCatalog, matchTags, normTag, humanTag } from "./data/catalog.js";
 import { RULES, tagProfile, tagText, recordContext, conflicts } from "./data/tag-rules.js";
 import { esc, escAttr, nameOf, isFlagged, cardParts, linkProblem } from "./card.js";
 import { createAgent } from "./agent-client.js";
@@ -44,6 +37,22 @@ try {
   if (catalog.problems.length) console.warn("Resource catalog:\n" + catalog.problems.join("\n"));
 } catch (e) {
   catalogError = e.message;
+}
+// Eval-case fixtures (src/data/fixtures.json), keyed by run name such as "KP-100234--expired-link".
+// While that run or .txt is loaded, its link results are layered on the catalog (case 6 marks the
+// real FIN-01 link as expired); everything else uses the catalog as it is.
+const baseCatalog = catalog;
+let fixtures = {};
+try {
+  const r = await fetch(new URL("./data/fixtures.json", import.meta.url), { cache: "no-cache" });
+  if (r.ok) fixtures = await r.json();
+} catch {
+  /* no fixtures: every run uses the plain catalog */
+}
+function applyFixture(key) {
+  const fx = fixtures[key];
+  catalog =
+    fx?.links && baseCatalog.withLinkStatus ? baseCatalog.withLinkStatus(fx.links) : baseCatalog;
 }
 function show(v) {
   document.querySelectorAll("nav button").forEach((x) => {
@@ -142,6 +151,7 @@ function loadRec(file) {
 }
 // The note under the transcript: what is loaded right now, a .txt or a saved run.
 function showLoaded() {
+  applyFixture(upl ? upl.name.replace(/\.txt$/i, "") : runFile.replace(/\.json$/i, ""));
   const t = upl
     ? `Loaded ${upl.name} (${upl.lines.length} lines)`
     : m
@@ -354,7 +364,6 @@ function applyTags(items) {
       catalog,
       g.map((x) => x.tag),
     )) {
-      if (isTestRow(hit.id) && !admin?.unlocked) continue; // evaluation fixtures: admins only
       const why = g.find((x) => hit.tags.includes(normTag(x.tag))),
         s = sug[hit.id] || (sug[hit.id] = {});
       if (key == "pf") {
@@ -391,7 +400,7 @@ function draw() {
                   : noLink
                     ? "⚠ Link unavailable"
                     : "● Potentially relevant";
-            return `<div class="card sug ${on ? "sel" : ""}">${title}<div class="tags">${r.test ? '<span class="tag pf">Test fixture</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
+            return `<div class="card sug ${on ? "sel" : ""}">${title}<div class="tags">${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
           })
           .join("")
       : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : callDone() ? "" : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;

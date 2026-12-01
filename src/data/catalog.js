@@ -8,13 +8,13 @@
 // resource is still suggested and can be shared by name and description, but the link is left out of
 // the member's follow-up and the representative sees a warning.
 // Optional: description, eligibility_description and region. When empty the card leaves them out.
-// Rows whose resource_id starts with TEST- are evaluation fixtures, shown to admins only.
+// Eval cases can mark a real row's link as broken for that case only (src/data/fixtures.json); the
+// catalog file itself is never changed for testing.
 // matching_tags is what the tagging agent's tags are matched against (see matchTags).
 
 export const CATALOG_URL = new URL("./kp_resource_opportunity_catalog.csv", import.meta.url);
 // Link validation results (scripts/check-links.mjs). Not part of the dataset; optional.
 export const LINK_STATUS_URL = new URL("./link-status.json", import.meta.url);
-export const isTestRow = (id) => /^TEST-/i.test(String(id));
 
 const COLUMNS = [
   "resource_id",
@@ -110,7 +110,6 @@ export function normalizeRow(raw) {
   else if (!url) issues.push("link_invalid");
   return {
     id: clean(raw.resource_id),
-    test: isTestRow(clean(raw.resource_id)),
     name,
     description: clean(raw.description),
     eligibility: clean(raw.eligibility_description),
@@ -174,7 +173,8 @@ export function buildCatalog(text, linkStatus) {
       r.issues.push("link_unreachable");
       const why = ls.code ? `HTTP ${ls.code}` : String(ls.error || "no response"),
         when = String(ls.checkedAt || linkStatus.checkedAt || "").slice(0, 10);
-      r.linkNote = when ? `${why}, checked ${when}` : why;
+      r.linkNote = ls.fixture ? why : when ? `${why}, checked ${when}` : why;
+      r.linkFixture = !!ls.fixture;
     }
     if (r.issues.length)
       problems.push(`${r.id}: ${r.issues.map((i) => ISSUE_TEXT[i]).join("; ")}.`);
@@ -193,6 +193,9 @@ export function buildCatalog(text, linkStatus) {
     problems,
     get: (id) => byId.get(id),
     idsForTag: (t) => byTag.get(normTag(t)) || [],
+    // The same catalog with extra link results on top (an eval case's fixture).
+    withLinkStatus: (links) =>
+      buildCatalog(text, { ...linkStatus, links: { ...(linkStatus?.links || {}), ...links } }),
   };
 }
 

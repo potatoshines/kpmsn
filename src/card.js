@@ -16,6 +16,7 @@ export const isFlagged = (r) => r.issues.includes("name_missing");
 export function linkProblem(r) {
   if (r.issues.includes("link_missing")) return "the catalog has no link for this resource";
   if (r.issues.includes("link_invalid")) return "the catalog link is not a valid web address";
+  if (r.linkFixture) return `this test case marks the link as ${r.linkNote || "broken"}`;
   if (r.issues.includes("link_unreachable"))
     return `the link failed the last check${r.linkNote ? ` (${r.linkNote})` : ""}`;
   return "";

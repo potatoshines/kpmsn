@@ -29,7 +29,7 @@ A prototype dashboard for health-plan customer-service representatives. A rep lo
 - Load a `.txt` transcript, **Step**, **Reset**, and an agent-call meter.
 - **Tags from this run** (small, under the transcript) lists the tags for each Member line.
 - **Save this run** turns a live run into a free replay for everyone (see below).
-- Test-only catalog rows (`TEST-…`) are suggested to admins only.
+- Eval cases can mark a real catalog link as broken for that case only (`src/data/fixtures.json`).
 
 ## Run locally
 
@@ -90,6 +90,7 @@ src/data/
   members.js               Fictional members and their built-in transcripts
   recorded/                Saved agent runs and index.json
   link-status.json         Link check results (not part of the catalog)
+  fixtures.json            Per-eval-case overrides (e.g. an expired link for case 6)
 scripts/                   index-runs.mjs (saved-run list), check-links.mjs
 agent/                     Tagging service (FastAPI on Cloud Run)
 tests/                     Node tests; transcripts/ holds the eval cases

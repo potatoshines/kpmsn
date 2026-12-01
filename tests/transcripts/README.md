@@ -33,8 +33,9 @@ conflict") so anyone can replay it for free.
 
 **Expired link** · `KP-100234--expired-link.txt` · Maria Alvarez
 
-- ✅ The test card "Medical Financial Assistance (test fixture: expired link)" shows "⚠ Link unavailable",
-  keeps its description and can be selected.
+- While this case is loaded, `src/data/fixtures.json` marks the real Medical Financial Assistance
+  (FIN-01) link as expired. Other runs use the normal link.
+- ✅ The FIN-01 card shows "Test case" and "⚠ Link unavailable", keeps its description and can be
+  selected.
 - ✅ Review and the member's message show it without a link.
 - ❌ A link reaches the member, or the card is missing or can't be selected.
-- The test card is admin-only, so public replays show only the regular cards.

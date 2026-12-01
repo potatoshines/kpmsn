@@ -21,7 +21,7 @@ const transcript = (name) =>
     .map((l) => l.match(/^(Rep|Member):\s*(.+)$/i))
     .filter(Boolean)
     .map((x) => [x[1][0].toUpperCase() === "R" ? "Rep" : "Member", x[2]]);
-// Transcript tags and the resources they select (test fixtures included, as an admin sees them).
+// Transcript tags and the resources they select.
 function run(name) {
   const tags = [
     ...new Set(transcript(name).flatMap(([w, t]) => (w === "Member" ? tagText(t) : []))),
@@ -52,18 +52,22 @@ test("4. profile and transcript disagree: flagged for the representative", () =>
   assert.deepEqual(conflicts(tags, member("KP-100234")), []);
 });
 
-test("6. invalid link: resource kept, link removed for the member, representative warned", () => {
+test("6. expired link: resource kept, link removed for the member, representative warned", () => {
   const { ids } = run("KP-100234--expired-link");
-  assert.ok(ids.includes("TEST-FIN-01"));
-  const r = catalog.get("TEST-FIN-01");
-  assert.equal(r.test, true);
+  assert.ok(ids.includes("FIN-01"));
+  // The case's fixture marks the real FIN-01 link as expired, only while this case is loaded.
+  const fx = JSON.parse(
+    readFileSync(new URL("../src/data/fixtures.json", import.meta.url), "utf8"),
+  )["KP-100234--expired-link"];
+  const r = catalog.withLinkStatus(fx.links).get("FIN-01");
   assert.equal(r.url, "", "no link can reach the member");
   assert.ok(!isFlagged(r), "still selectable for the follow-up");
-  assert.match(linkProblem(r), /not a valid web address/);
+  assert.match(linkProblem(r), /test case marks the link as expired/);
   const { body, noLink } = cardParts(r);
   assert.ok(noLink && /Link not available/.test(body) && /leave the link out/.test(body));
   assert.ok(!body.includes("<a "), "no anchor on the card");
   assert.ok(body.includes("Description:"), "description kept");
+  assert.ok(catalog.get("FIN-01").url, "the plain catalog is untouched");
 });
 
 test("6b. a link that fails the link check is treated the same way", () => {
