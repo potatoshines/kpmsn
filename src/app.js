@@ -275,7 +275,7 @@ function draw() {
   $("#pend").innerHTML = sel.size
     ? "<ul>" + [...sel].map((k) => `<li>${esc(nameOf(catalog.get(k)))}</li>`).join("") + "</ul>"
     : "Nothing selected.";
-  $("#prev").disabled = $("#rv").disabled = $("#send").disabled = !sel.size;
+  $("#rv").disabled = $("#send").disabled = !sel.size;
 }
 $("#sgf").onclick = (e) => {
   const b = e.target.closest("button");
@@ -292,7 +292,6 @@ $("#sugs").onclick = (e) => {
     sel.delete(x);
   }
   draw();
-  if (!$("#rev").classList.contains("hide")) sel.size ? review("sync") : closeRev();
 };
 // Start over for the current transcript: profile-based suggestions come back, call-based ones clear.
 function clr() {
@@ -306,7 +305,7 @@ function clr() {
   sug = {};
   sel = new Set();
   dr = null;
-  closeRev();
+  if ($("#rvd").open) $("#rvd").close();
   if (!m) return;
   applyTags(tagProfile(m));
 }
@@ -522,61 +521,6 @@ function mkDraft() {
         : "",
   };
 }
-const hidden = (id) => $(id).classList.contains("hide");
-function closeRev(back) {
-  $("#rev").classList.add("hide");
-  $("#rev").innerHTML = "";
-  $("#rv").setAttribute("aria-expanded", "false");
-  if (back) $("#rv").focus();
-}
-// Floating editor. mode: "open" focuses the first field, "sync" re-renders without moving focus,
-// "stay" re-renders and keeps focus inside the panel.
-function review(mode = "open") {
-  mkDraft();
-  const fld = (lab, f, v, rows, k) =>
-    `<label>${lab}<textarea rows="${rows}" data-f="${f}"${k ? ` data-k="${k}"` : ""}>${esc(v)}</textarea></label>`;
-  const top = hidden("#rev") ? 0 : $("#rev .rv-b").scrollTop;
-  $("#rev").classList.remove("hide");
-  $("#rv").setAttribute("aria-expanded", "true");
-  $("#rev").innerHTML =
-    `<div class="rv-h"><h3>Review and edit</h3><button class="ghost" data-act="close" aria-label="Close editor">Close ✕</button></div><div class="rv-b"><p class="mut">The assistant drafted this message. Edit any text; the member receives exactly what is shown here. Resource names and program links stay as approved.</p>` +
-    fld("Opening message", "intro", dr.intro, 3) +
-    [...sel]
-      .map(
-        (k) =>
-          `<fieldset><legend>${esc(nameOf(catalog.get(k)))}</legend>${fld("Description", "d", dr.items[k].d, 3, k)}<button data-rm="${k}">Remove from follow-up</button></fieldset>`,
-      )
-      .join("") +
-    fld("Closing note (optional)", "note", dr.note, 2) +
-    `</div><div class="rv-f"><button data-act="reset">Restore assistant draft</button><button class="p" data-act="close">Done</button></div>`;
-  $("#rev .rv-b").scrollTop = top;
-  if (mode == "open") $("#rev textarea").focus();
-  else if (mode == "stay") $("#rev").focus();
-}
-$("#rev").oninput = (e) => {
-  const t = e.target,
-    f = t.dataset.f;
-  if (!dr || !f) return;
-  if (t.dataset.k) dr.items[t.dataset.k][f] = t.value;
-  else dr[f] = t.value;
-};
-$("#rev").onclick = (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  if (b.dataset.rm) {
-    sel.delete(b.dataset.rm);
-    draw();
-    sel.size ? review("stay") : closeRev(true);
-  } else if (b.dataset.act == "reset") {
-    dr = null;
-    review("stay");
-  } else if (b.dataset.act == "close") closeRev(true);
-};
-$("#rev").onkeydown = (e) => e.key == "Escape" && closeRev(true);
-$("#rv").onclick = () => {
-  if (!sel.size) return;
-  hidden("#rev") ? review() : closeRev();
-};
 // The follow-up exactly as it will be delivered: edited text, trimmed, empty parts left out.
 function final() {
   const t = (x) => x.trim();
@@ -601,18 +545,81 @@ function fuHtml(f) {
     (f.note ? `<div class="b">${nl(f.note)}</div>` : "")
   );
 }
-// Preview: a temporary window showing the member chat as it will look after sending.
-const pv = $("#pvd");
-const pvClose = () => (pv.close ? pv.close() : pv.removeAttribute("open"));
-$("#prev").onclick = () => {
-  if (!sel.size) return;
+// Review: the member's message, rendered as it will be delivered, with the text editable in place.
+// Edits go straight into the draft, so closing and reopening keeps them until Send or Restore draft.
+const rvd = $("#rvd");
+const ed = (f, v, ph, lab, k) =>
+  `<div class="ed" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${escAttr(lab)}" data-ph="${escAttr(ph)}" data-f="${f}"${k ? ` data-k="${k}"` : ""}>${esc(v)}</div>`;
+function reviewHtml() {
+  return (
+    `<div class="b">${ed("intro", dr.intro, "Add an opening message", "Opening message")}</div>` +
+    [...sel]
+      .map((k) => {
+        const r = catalog.get(k),
+          n = nameOf(r);
+        return `<div class="b"><div class="bh"><b>${esc(n)}</b><button class="ghost rm" data-rm="${k}" aria-label="Remove ${escAttr(n)} from follow-up" title="Remove from follow-up">✕</button></div>${ed("d", dr.items[k].d, "Add a description", `Description for ${n}`, k)}${r.url ? `<a href="${escAttr(r.url)}" target="_blank" rel="noopener">Open program link</a>` : ""}</div>`;
+      })
+      .join("") +
+    `<div class="b">${ed("note", dr.note, "Add a closing note (optional)", "Closing note")}</div>`
+  );
+}
+function review() {
   mkDraft();
-  $("#pvc").innerHTML = fuHtml(final());
-  if (pv.showModal) pv.showModal();
-  else pv.setAttribute("open", "");
+  const top = rvd.scrollTop;
+  $("#rvc").innerHTML = reviewHtml();
+  rvd.scrollTop = top;
+}
+const rvClose = () => (rvd.close ? rvd.close() : rvd.removeAttribute("open"));
+// Edits are kept only when the representative clicks Save (or sends). Closing with ✕, Esc or a click
+// outside goes back to the last saved draft. "Restore draft" always means the assistant's original.
+let savedDr = null;
+const rvDiscard = () => {
+  if (savedDr) dr = savedDr;
+  savedDr = null;
+  rvClose();
 };
-$("#pvx").onclick = pvClose;
-pv.onclick = (e) => e.target == pv && pvClose();
+$("#rv").onclick = () => {
+  if (!sel.size) return;
+  review();
+  savedDr = structuredClone(dr);
+  if (rvd.showModal) rvd.showModal();
+  else rvd.setAttribute("open", "");
+};
+$("#rvc").oninput = (e) => {
+  const t = e.target.closest(".ed");
+  if (!t || !dr) return;
+  const v = t.innerText.replace(/\n$/, "");
+  if (!v.trim()) t.innerHTML = ""; // keeps the placeholder visible once a field is cleared
+  if (t.dataset.k) dr.items[t.dataset.k].d = v;
+  else dr[t.dataset.f] = v;
+};
+$("#rvc").onclick = (e) => {
+  const b = e.target.closest("[data-rm]");
+  if (!b) return;
+  sel.delete(b.dataset.rm);
+  draw();
+  sel.size ? review() : rvClose();
+};
+$("#rvr").onclick = () => {
+  dr = null;
+  review();
+};
+$("#rvv").onclick = () => {
+  savedDr = null;
+  rvClose();
+  $("#prevbox").textContent = "Draft saved. Not sent yet.";
+};
+$("#rvs").onclick = () => {
+  savedDr = null;
+  rvClose();
+  sendFollowUp();
+};
+$("#rvx").onclick = rvDiscard;
+rvd.onclick = (e) => e.target == rvd && rvDiscard();
+rvd.oncancel = (e) => {
+  e.preventDefault();
+  rvDiscard();
+};
 $("#send").onclick = () => sel.size && sendFollowUp();
 function sendFollowUp() {
   if (!sel.size) return;
@@ -620,7 +627,6 @@ function sendFollowUp() {
   const f = final();
   $("#mc").innerHTML = fuHtml(f);
   dr = null;
-  closeRev();
   $("#prevbox").textContent = "Sent (simulated) as a one-way message to the member.";
   show("mb");
 }

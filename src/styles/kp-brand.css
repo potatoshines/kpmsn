@@ -678,111 +678,11 @@ button.sm {
   margin-bottom: 8px;
 }
 
-/* ---------- Follow-up editor: floating panel, toggled by the Review button ---------- */
-.rev {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  width: min(460px, calc(100vw - 24px));
-  max-height: min(80vh, 720px);
-  background: var(--card);
-  border: 1px solid var(--bd);
-  border-radius: 12px;
-  box-shadow: 0 16px 48px rgba(13, 28, 61, 0.28);
-}
-.rev.hide {
-  display: none;
-}
-.rv-h,
-.rv-f {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 16px;
-}
-.rv-h {
-  border-bottom: 1px solid var(--bd);
-}
-.rv-f {
-  justify-content: flex-end;
-  border-top: 1px solid var(--bd);
-}
-.rv-b {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 4px 16px 16px;
-}
-.rev h3 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-.rev label {
-  display: block;
-  margin: 12px 0 0;
-}
-.rev textarea {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  padding: 8px 12px;
-  background: var(--card);
-  color: var(--tx);
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.5;
-  resize: vertical;
-}
-.rev fieldset {
-  min-width: 0;
-  margin: 16px 0 0;
-  padding: 4px 14px 14px;
-  border: 1px solid var(--bd);
-  border-radius: 8px;
-}
-.rev legend {
-  padding: 0 6px;
-  font-weight: 700;
-}
-.rev fieldset > button {
-  margin-top: 10px;
-}
-
-/* ---------- Review button chevron (dropdown cue) ---------- */
-#rv {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-#rv .chev {
-  flex: none;
-  transition: transform 0.15s;
-}
-#rv[aria-expanded="true"] .chev {
-  transform: rotate(180deg);
-}
-#rv[aria-expanded="true"] {
-  background: var(--pg);
-}
-@media (prefers-reduced-motion: reduce) {
-  #rv .chev {
-    transition: none;
-  }
-}
-
-/* ---------- Preview window ---------- */
-#pvd {
-  width: min(520px, calc(100vw - 24px));
-  max-height: 90vh;
-  padding: 0;
+/* ---------- Review: floating editor that shows the message as the member will see it ---------- */
+#rvd {
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 16px 20px 0;
   overflow: auto;
   background: var(--card);
   color: var(--tx);
@@ -790,30 +690,104 @@ button.sm {
   border-radius: 12px;
   box-shadow: 0 20px 60px rgba(13, 28, 61, 0.35);
 }
-#pvd::backdrop {
+#rvd::backdrop {
   background: rgba(13, 28, 61, 0.55);
 }
-.pvin {
-  padding: 16px 20px 20px;
-}
-.pvh {
+.rvh {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.pvh h2 {
+.rvh h2 {
   margin: 0;
   font-size: 17px;
 }
-#pvd .phone {
-  margin: 8px 0 0;
+#rvx {
+  min-width: 36px;
+  padding: 4px 10px;
+}
+.rvn {
+  margin: 6px 0 0;
+}
+#rvd .phone {
+  margin: 12px 0 0;
   max-width: none;
 }
-#pvd .phone .chat {
+#rvd .phone .chat {
   max-height: none;
   min-height: 0;
   overflow: visible;
+}
+/* Footer stays visible while the message scrolls. */
+.rvf {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 12px -20px 0;
+  padding: 12px 20px 16px;
+  background: var(--card);
+  border-top: 1px solid var(--bd);
+}
+#rvr {
+  margin-right: auto;
+}
+/* Editable text looks like plain message text until hovered or focused. */
+/* A faint tint derived from the bubble's text color, so it reads in light and dark themes. */
+#rvc .ed {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  outline: 1px dashed transparent;
+  white-space: pre-wrap;
+  cursor: text;
+  transition:
+    outline-color 0.12s,
+    background 0.12s;
+}
+#rvc .ed:hover {
+  outline-color: var(--bd);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+#rvc .ed:focus {
+  outline: 2px solid var(--pri);
+  background: var(--card);
+  color: var(--tx);
+}
+#rvc .ed:empty::before {
+  content: attr(data-ph);
+  opacity: 0.6;
+  font-style: italic;
+}
+#rvc .bh {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+#rvc .rm {
+  flex: none;
+  min-height: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.55;
+}
+#rvc .rm:hover,
+#rvc .rm:focus-visible {
+  opacity: 1;
+}
+#rvc .b > a {
+  display: inline-block;
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #rvc .ed {
+    transition: none;
+  }
 }
 
 /* ---------- Suggestion source filter and tags ---------- */

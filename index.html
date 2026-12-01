@@ -160,30 +160,10 @@
           <h2>Pending follow-up</h2>
           <div id="pend" class="mut">Nothing selected.</div>
           <div class="row" style="margin-top: 8px">
-            <button id="prev" disabled>Preview</button
-            ><button id="rv" disabled aria-expanded="false" aria-controls="rev">
-              Review
-              <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                <path
-                  d="M2 4l4 4 4-4"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg></button
+            <button id="rv" disabled aria-haspopup="dialog">Review</button
             ><button class="p" id="send" disabled>Send</button>
           </div>
           <div id="prevbox" class="mut" style="margin-top: 8px"></div>
-          <div
-            id="rev"
-            class="rev hide"
-            role="dialog"
-            aria-modal="false"
-            aria-label="Review and edit follow-up"
-            tabindex="-1"
-          ></div>
         </div>
         <div class="card">
           <h2>Representative assistant <span class="tag">Simulated AI</span></h2>
@@ -218,17 +198,22 @@
         </div>
       </section>
     </main>
-    <dialog id="pvd" aria-labelledby="pvt">
-      <div class="pvin">
-        <div class="pvh">
-          <h2 id="pvt">Preview: what the member will see</h2>
-          <button id="pvx" class="ghost" aria-label="Close preview">Close ✕</button>
-        </div>
-        <p class="mut">Temporary preview. Nothing has been sent.</p>
-        <div class="phone card">
-          <h2>Follow-up message <span class="tag">Simulated text message</span></h2>
-          <div class="chat" id="pvc"></div>
-        </div>
+    <dialog id="rvd" aria-labelledby="rvt">
+      <div class="rvh">
+        <h2 id="rvt">Review follow-up</h2>
+        <button id="rvx" class="ghost" aria-label="Close review">✕</button>
+      </div>
+      <p class="mut rvn">
+        This is exactly what the member will see. Click any text to edit it. Resource names and
+        program links stay as approved.
+      </p>
+      <div class="phone card">
+        <h2>Follow-up message <span class="tag">Simulated text message</span></h2>
+        <div class="chat" id="rvc"></div>
+      </div>
+      <div class="rvf">
+        <button id="rvr">Restore draft</button><button id="rvv">Save</button
+        ><button class="p" id="rvs">Send now</button>
       </div>
     </dialog>
     <footer>
