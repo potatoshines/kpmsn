@@ -8,9 +8,16 @@
 // If the agent cannot be reached the keyword rules in data/tag-rules.js answer instead. Resources
 // come from data/kp_resource_opportunity_catalog.csv.
 import { M, SC } from "./data/members.js";
-import { loadCatalog, emptyCatalog, matchTags, normTag, humanTag } from "./data/catalog.js";
-import { RULES, tagLine, tagProfile, tagText, recordContext } from "./data/tag-rules.js";
-import { esc, escAttr, nameOf, isFlagged, cardParts } from "./card.js";
+import {
+  loadCatalog,
+  emptyCatalog,
+  matchTags,
+  normTag,
+  humanTag,
+  isTestRow,
+} from "./data/catalog.js";
+import { RULES, tagProfile, tagText, recordContext, conflicts } from "./data/tag-rules.js";
+import { esc, escAttr, nameOf, isFlagged, cardParts, linkProblem } from "./card.js";
 import { createAgent } from "./agent-client.js";
 import { createAdmin } from "./admin.js";
 import { loadRun, loadIndex, runsFor, runItems, buildRun, fileFor } from "./recorded.js";
@@ -175,8 +182,13 @@ function line() {
     }
     drawTags();
   }
-  if (i >= txt.length) updateSave();
+  if (i >= txt.length) {
+    updateSave();
+    draw(); // the call is over: shows the "no approved resource" note when nothing matched
+  }
 }
+// The whole transcript has played and every agent answer is in.
+const callDone = () => !!m && txt.length > 0 && i >= txt.length && !pending;
 // Live or recorded? Live needs the unlocked admin console with "Live agent" selected.
 const live = () => !!admin && admin.unlocked && admin.mode === "live";
 let rec = null, // the recorded run being replayed (or whose transcript is being run live)
@@ -315,6 +327,7 @@ function applyTags(items) {
       catalog,
       g.map((x) => x.tag),
     )) {
+      if (isTestRow(hit.id) && !admin?.unlocked) continue; // evaluation fixtures: admins only
       const why = g.find((x) => hit.tags.includes(normTag(x.tag))),
         s = sug[hit.id] || (sug[hit.id] = {});
       if (key == "pf") {
@@ -339,11 +352,28 @@ function draw() {
           .map((k) => {
             const s = sug[k],
               on = sel.has(k),
-              { title, body, flagged } = cardParts(catalog.get(k));
-            return `<div class="card sug ${on ? "sel" : ""}">${title}<div class="tags">${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged ? "v" : ""}">${flagged ? "⚠ Incomplete catalog data" : on ? "✔ Selected for follow-up" : "● Potentially relevant"}</span></div>${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
+              r = catalog.get(k),
+              { title, body, flagged, noLink } = cardParts(r),
+              clash = s.tr ? conflicts(s.tt, m) : [];
+            const state = flagged
+              ? "⚠ Incomplete catalog data"
+              : on
+                ? "✔ Selected for follow-up"
+                : clash.length
+                  ? "⚠ Check the record"
+                  : noLink
+                    ? "⚠ Link unavailable"
+                    : "● Potentially relevant";
+            return `<div class="card sug ${on ? "sel" : ""}">${title}<div class="tags">${r.test ? '<span class="tag pf">Test fixture</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
           })
           .join("")
-      : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;
+      : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : callDone() ? "" : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;
+  // Abstain: the whole call played and nothing the member said matched an approved resource.
+  if (!catalogError && callDone() && !tk.length && flt != "pf")
+    $("#sugs").insertAdjacentHTML(
+      "afterbegin",
+      `<p class="abst" role="status"><b>No approved resource matches this call.</b> Nothing is suggested from the transcript. Tell the member no matching program was found in the approved directory; do not refer them to a program from memory.</p>`,
+    );
   // One concern per member line that produced a suggestion, in call order.
   const lines = new Map();
   tk.forEach((k) => {
@@ -356,13 +386,21 @@ function draw() {
     ? [...lines]
         .sort((a, b) => a[0] - b[0])
         .map(([, g], n) => {
-          const tags = [...g.tags];
-          return `<div class="ent"><div class="d"><span class="tag ${n ? "v" : ""}">${n ? "Also raised" : "Main concern"}</span></div><div><b>${esc(tags.slice(0, 3).map(humanTag).join(" · "))}</b><p>“${esc(g.quote)}”</p><p>${esc(recordContext(tags, m))}</p><p>Related resources: ${g.ids.map((k) => esc(nameOf(catalog.get(k)))).join("; ")}</p></div></div>`;
+          const tags = [...g.tags],
+            clash = conflicts(tags, m);
+          return `<div class="ent"><div class="d"><span class="tag ${n ? "v" : ""}">${n ? "Also raised" : "Main concern"}</span></div><div><b>${esc(tags.slice(0, 3).map(humanTag).join(" · "))}</b><p>“${esc(g.quote)}”</p><p>${esc(recordContext(tags, m))}</p>${clash.map((c) => `<p class="flag">⚠ Profile and call disagree: ${esc(c)}</p>`).join("")}<p>Related resources: ${g.ids.map((k) => esc(nameOf(catalog.get(k)))).join("; ")}</p></div></div>`;
         })
         .join("")
     : "None yet.";
   $("#pend").innerHTML = sel.size
-    ? "<ul>" + [...sel].map((k) => `<li>${esc(nameOf(catalog.get(k)))}</li>`).join("") + "</ul>"
+    ? "<ul>" +
+      [...sel]
+        .map((k) => {
+          const r = catalog.get(k);
+          return `<li>${esc(nameOf(r))}${linkProblem(r) ? ' <span class="flag">(sent without a link)</span>' : ""}</li>`;
+        })
+        .join("") +
+      "</ul>"
     : "Nothing selected.";
   $("#rv").disabled = $("#send").disabled = !sel.size;
 }
@@ -627,7 +665,7 @@ function reviewHtml() {
       .map((k) => {
         const r = catalog.get(k),
           n = nameOf(r);
-        return `<div class="b"><div class="bh"><b>${esc(n)}</b><button class="ghost rm" data-rm="${k}" aria-label="Remove ${escAttr(n)} from follow-up" title="Remove from follow-up">✕</button></div>${ed("d", dr.items[k].d, "Add a description", `Description for ${n}`, k)}${r.url ? `<a href="${escAttr(r.url)}" target="_blank" rel="noopener">Open program link</a>` : ""}</div>`;
+        return `${r.url ? "" : `<p class="rvw">⚠ Not shown to the member: the program link is unavailable (${esc(linkProblem(r))}). This resource is sent without a link.</p>`}<div class="b"><div class="bh"><b>${esc(n)}</b><button class="ghost rm" data-rm="${k}" aria-label="Remove ${escAttr(n)} from follow-up" title="Remove from follow-up">✕</button></div>${ed("d", dr.items[k].d, "Add a description", `Description for ${n}`, k)}${r.url ? `<a href="${escAttr(r.url)}" target="_blank" rel="noopener">Open program link</a>` : ""}</div>`;
       })
       .join("") +
     `<div class="b">${ed("note", dr.note, "Add a closing note (optional)", "Closing note")}</div>`

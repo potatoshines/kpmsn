@@ -3,11 +3,18 @@
 //
 //   resource_id, resource_name, description, matching_tags, eligibility_description, resource_url, region
 //
-// Required: resource_name and resource_url. When either is missing the card says so and is flagged.
+// Required: resource_name. Without it the card is flagged and cannot be shared.
+// resource_url: when it is missing, not a web address, or marked unreachable in link-status.json, the
+// resource is still suggested and can be shared by name and description, but the link is left out of
+// the member's follow-up and the representative sees a warning.
 // Optional: description, eligibility_description and region. When empty the card leaves them out.
+// Rows whose resource_id starts with TEST- are evaluation fixtures, shown to admins only.
 // matching_tags is what the tagging agent's tags are matched against (see matchTags).
 
 export const CATALOG_URL = new URL("./kp_resource_opportunity_catalog.csv", import.meta.url);
+// Link validation results (scripts/check-links.mjs). Not part of the dataset; optional.
+export const LINK_STATUS_URL = new URL("./link-status.json", import.meta.url);
+export const isTestRow = (id) => /^TEST-/i.test(String(id));
 
 const COLUMNS = [
   "resource_id",
@@ -22,6 +29,7 @@ const ISSUE_TEXT = {
   name_missing: "resource_name is empty",
   link_missing: "resource_url is empty",
   link_invalid: "resource_url is not a valid http(s) link",
+  link_unreachable: "resource_url failed the last link check",
 };
 
 // Spreadsheet exports often write "empty" as N/A, null or nan; treat those as empty too.
@@ -102,10 +110,13 @@ export function normalizeRow(raw) {
   else if (!url) issues.push("link_invalid");
   return {
     id: clean(raw.resource_id),
+    test: isTestRow(clean(raw.resource_id)),
     name,
     description: clean(raw.description),
     eligibility: clean(raw.eligibility_description),
     url,
+    badUrl: rawUrl && !url ? rawUrl : "", // shown to the representative as text, never as a link
+    linkNote: "",
     region: clean(raw.region),
     tags: [
       ...new Set(
@@ -134,7 +145,8 @@ export function emptyCatalog() {
 
 // Throws when the file cannot be used at all. Row-level problems never throw: the row is kept and
 // flagged (missing name or link) or skipped (no id, duplicate id), and a note goes into `problems`.
-export function buildCatalog(text) {
+// linkStatus: { checkedAt, links: { "<resource_id>": { ok: false, code?, error?, checkedAt? } } }
+export function buildCatalog(text, linkStatus) {
   const table = parseCsv(text);
   if (!table.length) throw new Error("The catalog file is empty.");
   const head = table[0].map((h) => h.trim().toLowerCase());
@@ -154,6 +166,15 @@ export function buildCatalog(text) {
     if (byId.has(r.id)) {
       problems.push(`${r.id}: duplicate resource_id, later row skipped.`);
       return;
+    }
+    const ls = linkStatus?.links?.[r.id];
+    if (r.url && ls && ls.ok === false) {
+      r.badUrl = r.url;
+      r.url = "";
+      r.issues.push("link_unreachable");
+      const why = ls.code ? `HTTP ${ls.code}` : String(ls.error || "no response"),
+        when = String(ls.checkedAt || linkStatus.checkedAt || "").slice(0, 10);
+      r.linkNote = when ? `${why}, checked ${when}` : why;
     }
     if (r.issues.length)
       problems.push(`${r.id}: ${r.issues.map((i) => ISSUE_TEXT[i]).join("; ")}.`);
@@ -175,10 +196,15 @@ export function buildCatalog(text) {
   };
 }
 
-export async function loadCatalog(url = CATALOG_URL) {
-  const res = await fetch(url);
+export async function loadCatalog(url = CATALOG_URL, statusUrl = LINK_STATUS_URL) {
+  const [res, ls] = await Promise.all([
+    fetch(url),
+    fetch(statusUrl, { cache: "no-cache" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+  ]);
   if (!res.ok) throw new Error(`The catalog file could not be loaded (HTTP ${res.status}).`);
-  return buildCatalog(await res.text());
+  return buildCatalog(await res.text(), ls);
 }
 
 // Which catalog rows do these tags select? A row is selected when it shares at least one tag, and

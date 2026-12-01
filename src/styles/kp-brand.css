@@ -922,3 +922,28 @@ button.sm {
   width: 14em;
   max-width: 100%;
 }
+
+/* ---------- Evaluation outcomes: abstain note, record conflicts, links left out ---------- */
+.abst {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--bd);
+  border-radius: 8px;
+  color: var(--tx);
+  font-size: 14px;
+}
+.ent p.flag {
+  background: var(--ag);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+#pend .flag {
+  font-size: 12px;
+  font-weight: 500;
+}
+#rvc .rvw {
+  margin: 8px 0 -2px;
+  color: var(--amb);
+  font-size: 12px;
+  font-weight: 600;
+}

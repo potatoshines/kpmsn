@@ -20,10 +20,12 @@ const HEAD =
   "resource_id,resource_name,description,matching_tags,eligibility_description,resource_url,region\n";
 const cat = (...rows) => buildCatalog(HEAD + rows.join("\n"));
 
-test("the real catalog loads clean: 35 rows, no problems, nothing flagged", () => {
+test("the real catalog loads clean: 35 rows plus 1 test fixture, nothing flagged", () => {
   const c = buildCatalog(REAL);
-  assert.equal(c.rows.length, 35);
-  assert.deepEqual(c.problems, []);
+  assert.equal(c.rows.length, 36);
+  assert.equal(c.rows.filter((r) => !r.test).length, 35);
+  // The only reported problem is the deliberate one in the test fixture (eval case 6).
+  assert.deepEqual(c.problems, ["TEST-FIN-01: resource_url is not a valid http(s) link."]);
   assert.equal(c.rows.filter(isFlagged).length, 0);
   assert.equal(c.get("FIN-01").name, "Medical Financial Assistance (MFA)");
 });
@@ -84,11 +86,11 @@ test("missing name: shown as not available, flagged, not shareable", () => {
   assert.ok(!title.includes("undefined"));
 });
 
-test("missing link: shown as not available, flagged, not shareable", () => {
+test("missing link: warned, but still shareable by name (the follow-up leaves the link out)", () => {
   const r = cat("A-1,Name,Desc,t1,Elig,,R").get("A-1");
-  const { body, flagged } = cardParts(r);
-  assert.ok(flagged);
-  assert.match(body, /Link not available/);
+  const { body, flagged, noLink } = cardParts(r);
+  assert.ok(!flagged && noLink);
+  assert.match(body, /Link not available: the catalog has no link/);
   assert.ok(!body.includes("<a "), "no anchor without a link");
   assert.ok(
     body.indexOf("Region:") < body.indexOf("Link not available"),
@@ -178,13 +180,13 @@ test("matchTags: shared tags select rows, more shared tags rank first, catalog o
   const hit = matchTags(c, ["medical_bills", "payment_difficulty", "payment_plans"]);
   assert.deepEqual(
     hit.map((h) => h.id),
-    ["FIN-08", "FIN-01"],
-    "FIN-08 shares 3 tags, FIN-01 shares 2",
+    ["FIN-08", "FIN-01", "TEST-FIN-01"],
+    "FIN-08 shares 3 tags, FIN-01 and its test copy share 2",
   );
   assert.deepEqual(matchTags(c, ["no_such_tag"]), []);
   assert.deepEqual(
     matchTags(c, ["Payment Difficulty"]).map((h) => h.id),
-    ["FIN-01", "FIN-08"],
+    ["FIN-01", "FIN-08", "TEST-FIN-01"],
   );
   assert.equal(normTag(" Type-2 Diabetes "), "type_2_diabetes");
 });
