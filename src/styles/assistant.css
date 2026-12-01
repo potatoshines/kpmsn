@@ -1,0 +1,303 @@
+/* AI Assistant: a floating button in the bottom-right corner that opens a small chat window there.
+   Loaded last. Uses the colour tokens from kp-brand.css, so it follows the light and dark themes.
+   The widget's behaviour is in src/assistant.js. */
+
+:root {
+  --aip-w: 380px; /* window width on wide screens */
+  --aip-h: min(560px, calc(100vh - 64px)); /* window height on wide screens; clears the admin lock */
+  --aip-sheet: min(420px, 55vh); /* window height on narrow screens, where it spans the bottom */
+}
+
+/* ---------- The floating button: round icon with "AI Assistant" under it ---------- */
+.aifab {
+  position: fixed;
+  right: 20px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  color: var(--tx);
+  cursor: pointer;
+}
+.aifab[hidden] {
+  display: none;
+}
+.aifab:hover:not(:disabled) {
+  background: none;
+}
+.aifab-i {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--pri);
+  color: var(--on-pri, #fff);
+  box-shadow:
+    0 6px 18px rgba(13, 28, 61, 0.28),
+    0 1px 3px rgba(13, 28, 61, 0.2);
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+.aifab:hover .aifab-i {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 24px rgba(13, 28, 61, 0.32),
+    0 2px 4px rgba(13, 28, 61, 0.2);
+}
+/* The label sits on its own small pill so it stays readable over any card behind it. */
+.aifab-l {
+  padding: 2px 10px;
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(13, 28, 61, 0.12);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--tx);
+}
+.aifab:focus-visible {
+  outline: none;
+}
+.aifab:focus-visible .aifab-i {
+  outline: 3px solid var(--pri);
+  outline-offset: 3px;
+}
+
+/* ---------- The window ---------- */
+.aip {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--aip-w), calc(100vw - 24px));
+  height: var(--aip-h);
+  background: var(--card);
+  color: var(--tx);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(13, 28, 61, 0.28);
+  overflow: hidden;
+  transform-origin: bottom right;
+  animation: aipopen 0.16s ease-out;
+}
+.aip[hidden] {
+  display: none;
+}
+@keyframes aipopen {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+.aip-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  background: var(--pri);
+  color: var(--on-pri, #fff);
+}
+.aip-h h2 {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: inherit;
+}
+.aip-h .tag {
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+  border-color: transparent;
+}
+button.aip-min {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+}
+button.aip-min:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+}
+button.aip-min:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 0;
+}
+.aip-b {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px 0;
+}
+.aip #presets {
+  flex: none;
+  gap: 6px;
+}
+.aip #presets:empty {
+  display: none;
+}
+.aip #presets button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.aip .chat {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  margin: 10px 0 0;
+  padding-bottom: 8px;
+  overflow: auto;
+}
+.aip .chat .b {
+  font-size: 14px;
+}
+.aip .chat:empty::before {
+  content: "Pick a prompt above or type a question below.";
+  display: block;
+  color: var(--mut);
+  font-size: 13px;
+}
+/* "Typing…" dots shown briefly before each simulated answer. */
+.aip .chat .b.typing {
+  display: inline-flex;
+  gap: 4px;
+  padding: 12px 14px;
+}
+.b.typing span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mut);
+  opacity: 0.35;
+  animation: aitype 1s infinite ease-in-out;
+}
+.b.typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.b.typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes aitype {
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .b.typing span {
+    animation: none;
+  }
+}
+.aip-f {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--bd);
+}
+.aip-f input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- Room for the window, so it never covers the workspace ---------- */
+/* The page ends with extra space, so the last card and the footer can always scroll clear of the button. */
+footer {
+  padding-bottom: 110px;
+}
+/* The follow-up editor (Review) also lives in the bottom-right corner: lift it above the button. */
+.rev {
+  bottom: 112px;
+  max-height: min(calc(100vh - 132px), 720px);
+}
+/* The assistant is for the representative, so it is not shown on the member's follow-up message page. */
+body:has(#mb:not(.hide)) .aifab,
+body:has(#mb:not(.hide)) .aip {
+  display: none;
+}
+/* Wide screens: the open window gets its own column on the right; the page narrows to make room. */
+@media (min-width: 1000px) {
+  body.ai-open:not(:has(#mb:not(.hide))) main,
+  body.ai-open:not(:has(#mb:not(.hide))) footer {
+    padding-right: max(var(--g, 16px), calc(var(--aip-w) + 40px));
+  }
+  body.ai-open .rev {
+    right: calc(var(--aip-w) + 40px);
+    bottom: 20px;
+    max-height: min(80vh, 720px);
+  }
+}
+/* Narrow screens: the open window spans the bottom of the screen, and the page gets that much extra
+   room at the end, so everything can still be scrolled into view above it. */
+@media (max-width: 999.98px) {
+  .aip {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    height: var(--aip-sheet);
+    transform-origin: bottom center;
+  }
+  body.ai-open:not(:has(#mb:not(.hide))) footer {
+    padding-bottom: calc(var(--aip-sheet) + 32px);
+  }
+  body.ai-open .rev {
+    bottom: calc(var(--aip-sheet) + 24px);
+    max-height: calc(100vh - var(--aip-sheet) - 44px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aip {
+    animation: none;
+  }
+  .aifab-i {
+    transition: none;
+  }
+  .aifab:hover .aifab-i {
+    transform: none;
+  }
+}
+
+/* ---------- "Did you mean" buttons inside an answer ---------- */
+.aip .ai-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.aip .ai-choices button {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  background: var(--card);
+}

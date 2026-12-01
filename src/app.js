@@ -94,7 +94,7 @@ function find() {
     .join("");
   txt = r.tr.slice();
   $("#tr").innerHTML = '<span class="mut">Transcript loaded. Press Play or Step.</span>';
-  presets();
+  document.dispatchEvent(new CustomEvent("kp:member-changed")); // the AI Assistant starts a fresh chat
 }
 function hl(s) {
   let o = esc(s);
@@ -444,64 +444,15 @@ $("#file").onchange = (e) => {
       " lines. Suggestions will update on playback.</span>";
   });
 };
-function presets() {
-  $("#presets").innerHTML = [
-    "Summarize the call",
-    "Suggest next steps",
-    "What needs verification?",
-    "Billing summary",
-  ]
-    .map((p) => `<button>${p}</button>`)
-    .join("");
-  $("#ac").innerHTML = "";
-}
-function ans(q) {
-  q = q.toLowerCase();
-  const ks = Object.keys(sug);
-  if (!m) return "Look up a member first.";
-  if (/summar/.test(q))
-    return ks.length
-      ? `Simulated summary (generated, not recorded): suggested resources so far are ${ks.map((k) => nameOf(catalog.get(k))).join("; ")}. ${i < txt.length ? "The call is still in progress." : ""}`
-      : "Nothing in the transcript yet to summarize.";
-  if (/next|step/.test(q))
-    return ks.length
-      ? ks
-          .map((k) => {
-            const r = catalog.get(k);
-            return `${nameOf(r)}: ${r.eligibility ? "check eligibility, then " : ""}${r.url ? "review the program link with the member." : "no link available in the catalog."}`;
-          })
-          .join(" • ")
-      : "No suggestions yet. Play the transcript.";
-  if (/verif/.test(q))
-    return ks.length
-      ? ks
-          .map(
-            (k) =>
-              `${nameOf(catalog.get(k))}: ${catalog.get(k).eligibility || "no eligibility note in the catalog."}`,
-          )
-          .join(" • ")
-      : "Nothing to verify yet.";
-  if (/bill|due|balance/.test(q))
-    return m.due
-      ? `Recorded: $${m.due.toFixed(2)} due ${m.dd}. See the Member profile page for transactions.`
-      : "Recorded: no amount due.";
-  if (/medic|allerg|appoint/.test(q))
-    return `Recorded: medications ${m.meds}; allergies ${m.al}; next appointment ${m.ap}. Clinical questions go to the care team.`;
-  return "I can only use this member’s mock profile, transcript and resource list. Try a preset prompt.";
-}
-function ask(q) {
-  if (!q) return;
-  $("#ac").insertAdjacentHTML(
-    "beforeend",
-    `<div class="b me">${esc(q)}</div><div class="b">${esc(ans(q))}</div>`,
-  );
-  $("#ac").scrollTop = 1e5;
-}
-$("#presets").onclick = (e) => e.target.tagName == "BUTTON" && ask(e.target.textContent);
-$("#ask").onclick = () => {
-  ask($("#ai").value.trim());
-  $("#ai").value = "";
-};
+// Read-only view of the call for the AI Assistant (src/assistant.js), which lives in its own file and
+// never changes anything here. The call works the same with or without it.
+window.kpAssistantContext = () => ({
+  member: m,
+  suggestions: Object.keys(sug)
+    .map((k) => catalog.get(k))
+    .filter(Boolean),
+  callInProgress: !!tm || (i > 0 && i < txt.length),
+});
 const nl = (t) => esc(t).replace(/\n/g, "<br>");
 // The assistant's draft of the follow-up. Representative edits live here until the message is sent.
 function mkDraft() {
@@ -624,7 +575,6 @@ function sendFollowUp() {
   $("#prevbox").textContent = "Sent (simulated) as a one-way message to the member.";
   show("mb");
 }
-$("#ai").onkeydown = (e) => e.key == "Enter" && $("#ask").click();
 function prof() {
   const p = $("#pf");
   if (!m) {

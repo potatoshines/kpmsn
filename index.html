@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="src/styles/theme.css" />
     <link rel="stylesheet" href="src/styles/kp-brand.css" />
     <link rel="stylesheet" href="src/styles/admin.css" />
+    <link rel="stylesheet" href="src/styles/assistant.css" />
   </head>
   <body>
     <header>
@@ -185,19 +186,6 @@
             tabindex="-1"
           ></div>
         </div>
-        <div class="card">
-          <h2>Representative assistant <span class="tag">Simulated AI</span></h2>
-          <div class="row" id="presets"></div>
-          <div class="chat" id="ac" aria-live="polite"></div>
-          <div class="row">
-            <input
-              id="ai"
-              aria-label="Ask the assistant"
-              placeholder="Ask about this member or call"
-              size="28"
-            /><button id="ask">Ask</button>
-          </div>
-        </div>
       </section>
 
       <section id="pf" class="hide"></section>
@@ -218,6 +206,65 @@
         </div>
       </section>
     </main>
+    <!-- AI Assistant: a floating button in the bottom-right corner that opens a small window there.
+         Styles: src/styles/assistant.css. Behaviour: src/assistant.js. -->
+    <section
+      id="aip"
+      class="aip"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="aiph"
+      hidden
+    >
+      <div class="aip-h">
+        <h2 id="aiph">AI Assistant <span class="tag">Simulated AI</span></h2>
+        <button
+          class="aip-min"
+          id="aimin"
+          type="button"
+          aria-label="Minimize AI Assistant"
+          title="Minimize"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <div class="aip-b">
+        <div class="row" id="presets"></div>
+        <div class="chat" id="ac" aria-live="polite"></div>
+      </div>
+      <div class="aip-f">
+        <input
+          id="ai"
+          aria-label="Ask the assistant"
+          placeholder="Ask about this member or call"
+        /><button id="ask">Ask</button>
+      </div>
+    </section>
+    <button class="aifab" id="aifab" type="button" aria-expanded="false" aria-controls="aip">
+      <span class="aifab-i" aria-hidden="true"
+        ><svg
+          width="28"
+          height="28"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path
+            d="M6.5 3.5h11a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 14V6a2.5 2.5 0 0 1 2.5-2.5z"
+          />
+          <path
+            d="M12 6.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"
+            fill="currentColor"
+            stroke="none"
+          /></svg
+      ></span>
+      <span class="aifab-l">AI Assistant</span>
+    </button>
     <dialog id="pvd" aria-labelledby="pvt">
       <div class="pvin">
         <div class="pvh">
@@ -236,5 +283,6 @@
       connected to Kaiser Permanente.
     </footer>
     <script type="module" src="src/app.js"></script>
+    <script type="module" src="src/assistant.js"></script>
   </body>
 </html>
