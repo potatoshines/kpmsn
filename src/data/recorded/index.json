@@ -5,6 +5,14 @@
       {
         "file": "KP-100234.json",
         "name": "Member’s sample"
+      },
+      {
+        "file": "KP-100234--expired-link.json",
+        "name": "Expired link"
+      },
+      {
+        "file": "KP-100234--multiple-concerns.json",
+        "name": "Multiple concerns"
       }
     ],
     "KP-100552": [
@@ -20,7 +28,15 @@
       },
       {
         "file": "KP-100871--caregiver-context.json",
-        "name": "caregiver context"
+        "name": "Caregiver context"
+      },
+      {
+        "file": "KP-100871--no-matching-resource.json",
+        "name": "No matching resource"
+      },
+      {
+        "file": "KP-100871--profile-conflict.json",
+        "name": "Profile conflict"
       }
     ]
   }

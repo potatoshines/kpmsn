@@ -1,7 +1,7 @@
 {
   "version": 1,
   "member": "KP-100871",
-  "name": "caregiver context",
+  "name": "Caregiver context",
   "recordedAt": "2026-12-01T15:15:17.570Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [

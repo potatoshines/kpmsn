@@ -947,3 +947,15 @@ button.sm {
   font-size: 12px;
   font-weight: 600;
 }
+
+/* What is loaded (a saved run or a .txt): a small note under the transcript. */
+.uplnote {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  /* A muted red that reads in both themes: a little warmer than the grey notes around it. */
+  color: color-mix(in srgb, #d32f2f 60%, var(--mut));
+}
+.uplnote[hidden] {
+  display: none;
+}

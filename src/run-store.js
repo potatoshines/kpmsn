@@ -66,7 +66,8 @@ async function write(dir, name, text) {
 
 // Writes `file` and rebuilds index.json from every run file in the folder.
 // Returns { ok, file, replaced, problems } or { ok: false, cancelled | error }.
-export async function saveToFolder(file, json) {
+// confirmReplace(file): asked before an existing file is overwritten; false cancels the save.
+export async function saveToFolder(file, json, confirmReplace) {
   let dir;
   try {
     dir = await folder();
@@ -82,6 +83,8 @@ export async function saveToFolder(file, json) {
     } catch {
       /* new file */
     }
+    if (replaced && confirmReplace && !(await confirmReplace(file)))
+      return { ok: false, cancelled: true };
     await write(dir, file, json);
     const entries = [],
       problems = [];

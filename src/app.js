@@ -87,6 +87,7 @@ function find() {
   }
   m = r;
   rec = recP = null;
+  setUpl(null);
   runFile = "";
   o.textContent = "Member found (fictional record).";
   rst();
@@ -111,13 +112,17 @@ function find() {
 // The Transcript list: this member's recorded runs (main run first, then named variants). Members with
 // no recorded run get the built-in transcript, which an admin can run live and save as the first run.
 const runs = () => (m ? runsFor({ runs: runIndex }, m.id) : []);
+const UPL = "__loaded_file__";
 function fillRuns(keep) {
   const s = $("#samp"),
     list = runs();
-  s.innerHTML = list.length
-    ? list.map((x) => `<option value="${escAttr(x.file)}">${esc(x.name)}</option>`).join("")
-    : `<option value="">Built-in transcript (not recorded yet)</option>`;
-  if (keep && list.some((x) => x.file === keep)) s.value = keep;
+  s.innerHTML =
+    (upl ? `<option value="${UPL}">Loaded file</option>` : "") +
+    (list.length
+      ? list.map((x) => `<option value="${escAttr(x.file)}">${esc(x.name)}</option>`).join("")
+      : `<option value="">Built-in transcript (not recorded yet)</option>`);
+  if (upl) s.value = UPL;
+  else if (keep && list.some((x) => x.file === keep)) s.value = keep;
   s.disabled = !m;
 }
 const runName = (file) => runs().find((x) => x.file === file)?.name || file;
@@ -135,21 +140,36 @@ function loadRec(file) {
     rec = r.run;
   });
 }
+// The note under the transcript: what is loaded right now, a .txt or a saved run.
+function showLoaded() {
+  const t = upl
+    ? `Loaded ${upl.name} (${upl.lines.length} lines)`
+    : m
+      ? `Loaded “${runFile ? runName(runFile) : "Built-in transcript"}”`
+      : "";
+  $("#uplnote").hidden = !t;
+  $("#uplnote").textContent = t;
+}
 function pickRun(file) {
+  if (file === UPL) return; // the loaded file is already the current transcript
+  if (upl) {
+    setUpl(null); // choosing a saved run replaces the loaded file
+    fillRuns(file);
+  }
   runFile = file;
   rec = recTxt = null;
+  showLoaded();
   $("#asavename").value = file && file.includes("--") ? runName(file) : "";
   if (!file) {
     recP = null;
     rst();
-    $("#tr").innerHTML = '<span class="mut">Built-in transcript loaded. Press Play or Step.</span>';
+    $("#tr").innerHTML = '<span class="mut">Ready. Press Play or Step.</span>';
     return;
   }
   recP = loadRec(file).then(() => {
     if (rec?.file !== file) return;
     rst();
-    $("#tr").innerHTML =
-      `<span class="mut">Loaded “${esc(runName(file))}”. Press ${live() ? "Play" : "Recording"}.</span>`;
+    $("#tr").innerHTML = `<span class="mut">Ready. Press ${live() ? "Play" : "Recording"}.</span>`;
   });
 }
 function hl(s) {
@@ -194,6 +214,13 @@ const live = () => !!admin && admin.unlocked && admin.mode === "live";
 let rec = null, // the recorded run being replayed (or whose transcript is being run live)
   recP = null, // its pending load
   runFile = "", // the file picked in the Transcript list ("" = built-in transcript)
+  upl = null, // a .txt loaded from disk (admin, live): { name, lines }. Wins over runFile while set.
+  // Sets or clears the loaded file. While set, the file box keeps its name; clearing empties it.
+  setUpl = (v) => {
+    upl = v;
+    if (!v) $("#file").value = "";
+    showLoaded();
+  },
   recTxt = null,
   tagLog = {}, // line number -> { tags, via } for "Tags from this run"; null while the agent answers
   loadingRec = false,
@@ -444,7 +471,7 @@ function rst() {
   setPlay(false);
   $("#ferr").textContent = "";
   $("#prevbox").textContent = "";
-  if (m) txt = rec ? rec.transcript.map((l) => [...l]) : m.tr.slice();
+  if (m) txt = (upl ? upl.lines : rec ? rec.transcript : m.tr).map((l) => [...l]);
   clr();
   draw();
   $("#tr").innerHTML = '<span class="mut">Transcript reset.</span>';
@@ -517,39 +544,41 @@ $("#play").onclick = async () => {
   tm = setInterval(line, 1600);
 };
 $("#samp").onchange = (e) => m && pickRun(e.target.value);
-$("#file").onchange = (e) => {
+// Loading a .txt makes it the current transcript (the Transcript list shows "Loaded file") until a
+// saved run is picked, another member is looked up, or the mode switches to replay. Reset replays it
+// from the start. The file box keeps the file's name while it is loaded.
+$("#file").onchange = async (e) => {
   const f = e.target.files[0];
   $("#ferr").textContent = "";
-  if (!f) return;
-  if (!live()) {
-    $("#ferr").textContent = "Switch to Live agent mode in the admin console to load a transcript.";
-    return;
-  }
-  if (!m) {
-    $("#ferr").textContent = "Look up a member first.";
-    return;
-  }
-  if (!/\.txt$/i.test(f.name)) {
-    $("#ferr").textContent = "Unsupported file type. Please use a .txt sample file.";
-    return;
-  }
-  f.text().then((t) => {
-    const ls = t
-      .split(/\r?\n/)
-      .map((l) => l.match(/^(Rep|Member):\s*(.+)$/i))
-      .filter(Boolean);
-    if (!ls.length) {
-      $("#ferr").textContent = "No “Rep:” or “Member:” lines found. Check the file format.";
-      return;
-    }
-    txt = ls.map((x) => [x[1][0].toUpperCase() == "R" ? "Rep" : "Member", x[2]]);
-    clr();
-    draw();
-    $("#tr").innerHTML =
-      '<span class="mut">Loaded ' +
-      txt.length +
-      " lines. Suggestions will update on playback.</span>";
+  if (!f) return setUpl(null); // the file choice was cleared
+  // On any problem the box is emptied again; a file loaded earlier stays loaded (see the note).
+  const fail = (msg) => {
+    e.target.value = "";
+    $("#ferr").textContent = msg;
+  };
+  if (!live()) return fail("Switch to Live agent mode in the admin console to load a transcript.");
+  if (!m) return fail("Look up a member first.");
+  if (!/\.txt$/i.test(f.name)) return fail("Unsupported file type. Please use a .txt sample file.");
+  const ls = (await f.text())
+    .split(/\r?\n/)
+    .map((l) => l.match(/^(Rep|Member):\s*(.+)$/i))
+    .filter(Boolean);
+  if (!ls.length) return fail("No “Rep:” or “Member:” lines found. Check the file format.");
+  setUpl({
+    name: f.name,
+    lines: ls.map((x) => [x[1][0].toUpperCase() == "R" ? "Rep" : "Member", x[2]]),
   });
+  fillRuns();
+  rst();
+  // "KP-100871--profile-conflict.txt" -> Save as "Profile conflict"; warn if it names another member.
+  const x = /^([A-Za-z0-9-]+?)--(.+)\.txt$/i.exec(f.name);
+  const nm = (x ? x[2] : f.name.replace(/\.txt$/i, "")).replace(/[-_]+/g, " ").trim();
+  $("#asavename").value = nm ? nm[0].toUpperCase() + nm.slice(1) : "";
+  updateSave();
+  if (x && x[1].toUpperCase() !== m.id)
+    $("#ferr").textContent =
+      `This file is named for ${x[1].toUpperCase()}, but ${m.name} (${m.id}) is looked up. Look up ${x[1].toUpperCase()} first if that is the intended member.`;
+  $("#tr").innerHTML = '<span class="mut">Ready. Press Play.</span>';
 };
 function presets() {
   $("#presets").innerHTML = [
@@ -797,6 +826,10 @@ admin = createAdmin({
   agent,
   setCode: (c) => (adminCode = c),
   onChange: () => {
+    if (upl && !live()) {
+      setUpl(null); // a loaded file has no saved tags, so it cannot be replayed
+      fillRuns(runFile);
+    }
     if (m) rst();
     else setPlay(false);
     updateSave();
@@ -814,13 +847,21 @@ admin.onSave(async () => {
   });
   if (!r.ok) return admin.setSave(false, "Could not save: " + r.error);
   let note = "";
+  const ask = (f) =>
+    window.confirm(
+      `${f} already exists.
+
+Replace it with this run? The saved run is overwritten (git history keeps the old one).`,
+    );
   if (canWriteFolder()) {
     admin.setSave(false, "Saving…");
-    const s = await saveToFolder(r.file, r.json);
+    const s = await saveToFolder(r.file, r.json, ask);
     if (s.ok) {
       runIndex = (await loadIndex()).runs;
+      setUpl(null); // the loaded file is now a saved run: select it
       fillRuns(r.file);
       runFile = r.file;
+      showLoaded();
       rec = recP = null; // loaded again on the next replay
       const bad = s.problems.length ? ` Skipped invalid files: ${s.problems.join("; ")}` : "";
       return admin.setSave(
@@ -831,6 +872,8 @@ admin.onSave(async () => {
     if (s.cancelled) return admin.setSave(true, "Save cancelled. Nothing was written.");
     note = s.error + " ";
   }
+  if (runs().some((x) => x.file === r.file) && !ask(r.file))
+    return admin.setSave(true, "Save cancelled. Nothing was written.");
   download(r.file, r.json);
   admin.setSave(
     true,

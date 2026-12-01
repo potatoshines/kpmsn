@@ -1,10 +1,10 @@
-# Recorded agent runs
+# Saved agent runs
 
-`KP-xxxxxx.json` is a member's main run ("Member's sample"); `KP-xxxxxx--<name>.json` files are named
-variants (eval cases, positive and negative tests). Create them from the admin console (Admin, Live agent,
-Play to the end, Save as, Save this run) and commit them. The **Transcript** list and the public
-**Recording** button replay these files; nothing is sent to the agent.
+Each file is one call the agent tagged live, saved so anyone can replay it for free.
 
-`index.json` is generated (`npm run runs:index`, `npm start`, the Pages deploy, and direct saves from the
-admin console). Do not edit it by hand. Format and rules: see "Recording a run" in the top-level README.
-Fictional data only.
+- `KP-100234.json` is the member's main run, shown as **Member's sample**.
+- `KP-100234--<name>.json` is a named variant, such as an eval case.
+- `index.json` is the list the Transcript dropdown reads. It's generated, so don't edit it.
+
+To add one, use **Save this run** in the admin console, then commit and push. Steps are in the main
+README under "Saving runs". Fictional data only.

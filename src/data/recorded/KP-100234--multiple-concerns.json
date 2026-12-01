@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "member": "KP-100234",
+  "name": "Multiple concerns",
+  "recordedAt": "2026-12-01T17:19:05.521Z",
+  "model": "gemini-3.5-flash-lite",
+  "transcript": [
+    [
+      "Rep",
+      "Thank you for calling Member Services. How can I help?"
+    ],
+    [
+      "Member",
+      "I got my medical bill for $412 and I can't pay it all at once. Can I pay it monthly?"
+    ],
+    [
+      "Rep",
+      "I can look into that. Is anything else going on?"
+    ],
+    [
+      "Member",
+      "Honestly, groceries have been hard too. Some weeks we skip meals so the kids can eat."
+    ],
+    [
+      "Member",
+      "And I just started a new job, but I can't find daycare for my youngest, so I keep missing shifts."
+    ],
+    [
+      "Rep",
+      "Thank you for telling me. Let me see what resources are available."
+    ]
+  ],
+  "tags": {
+    "2": [
+      "medical_bills",
+      "installment_payments",
+      "payment_plans"
+    ],
+    "4": [
+      "food_insecurity"
+    ],
+    "5": [
+      "childcare_access"
+    ]
+  }
+}
