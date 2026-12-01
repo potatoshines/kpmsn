@@ -13,10 +13,22 @@ import { RULES, tagProfile, tagText, recordContext, conflicts } from "./data/tag
 import { esc, escAttr, nameOf, isFlagged, cardParts, linkProblem } from "./card.js";
 import { createAgent } from "./agent-client.js";
 import { createAdmin } from "./admin.js";
+import { createStats } from "./stats.js";
 import { loadRun, loadIndex, runsFor, runItems, buildRun, fileFor } from "./recorded.js";
 import { canWriteFolder, saveToFolder } from "./run-store.js";
 
 let adminCode = "";
+// Usage counters (demo): made-up starting numbers from the catalog plus this session's calls.
+const stats = createStats();
+let counted = new Set(); // resources already counted as suggested in this call
+// The tiny number on a card: times suggested (and dismissed, if any), explained on hover.
+function statHtml(k) {
+  const r = catalog.get(k);
+  if (!r) return "";
+  const v = stats.get(r),
+    tip = `Suggested ${v.suggested}× and dismissed ${v.dismissed}×`;
+  return `<span class="stat" title="${escAttr(tip)}" aria-label="${escAttr(tip)}">${v.suggested}${v.dismissed ? ` · ${v.dismissed}` : ""}</span>`;
+}
 const agent = createAgent({ getCode: () => adminCode });
 let admin; // created at the end of this file
 let m = null,
@@ -380,6 +392,13 @@ function draw() {
     b.setAttribute("aria-pressed", String(b.dataset.flt == flt));
     b.querySelector(".n").textContent = cnt[b.dataset.flt];
   });
+  // Usage counters: once a call is playing, each resource counts once as suggested.
+  if (i > 0)
+    for (const k of ks)
+      if (!counted.has(k)) {
+        counted.add(k);
+        stats.hit(k, "suggested");
+      }
   const shown = ks.filter((k) => flt == "all" || sug[k][flt]);
   $("#sugs").innerHTML = catalogError
     ? `<p class="err">${esc(catalogError)} Resource suggestions are unavailable. If you opened index.html directly, run npm start instead.</p>`
@@ -400,7 +419,7 @@ function draw() {
                   : noLink
                     ? "⚠ Link unavailable"
                     : "● Potentially relevant";
-            return `<div class="card sug ${on ? "sel" : ""}">${title}<div class="tags">${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
+            return `<div class="card sug ${on ? "sel" : ""}">${title}${statHtml(k)}<div class="tags">${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
           })
           .join("")
       : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : callDone() ? "" : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;
@@ -453,6 +472,8 @@ $("#sugs").onclick = (e) => {
   if (x) {
     delete sug[x];
     sel.delete(x);
+    // Dismissals count only for suggestions counted in this call, so dismissed never exceeds suggested.
+    if (counted.has(x)) stats.hit(x, "dismissed");
   }
   draw();
 };
@@ -469,6 +490,7 @@ function clr() {
   if (st) ((st.dataset.mode = ""), (st.textContent = live() && !agent.enabled ? STATUS.rules : ""));
   sug = {};
   sel = new Set();
+  counted = new Set();
   dr = null;
   if ($("#rvd").open) $("#rvd").close();
   if (!m) return;

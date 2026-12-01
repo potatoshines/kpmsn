@@ -21,6 +21,7 @@ A prototype dashboard for health-plan customer-service representatives. A rep lo
   - **⚠ Link unavailable**: the resource can still be shared, but the member's message leaves the link out.
   - **No approved resource matches this call**: nothing from the call matched, so nothing is suggested.
 - **Review** opens the follow-up exactly as the member will see it. Edit the text in place, then **Save**, **Restore draft** or **Send now**. **Send** sends without reviewing.
+- Each card has a tiny usage number: how many times that resource has been suggested and dismissed (demo numbers). Hover it for details.
 - The member view shows the message: name, description and link for each approved item. Members can't reply.
 
 **For admins** (the lock icon, top right; the server checks the code)
@@ -73,6 +74,14 @@ Test transcripts and their pass/fail criteria are in [tests/transcripts/](tests/
 
 `npm run links:check` requests every catalog link and writes `src/data/link-status.json`. Failed links get the **Link unavailable** treatment. Commit the file.
 
+## Usage counters (demo)
+
+Each card shows a tiny number: how many times the resource has been **suggested** (once per call) and **dismissed**. Hover it for details.
+
+- The starting numbers are made up, for the demo. They're in the catalog CSV's `times_suggested` and `times_dismissed` columns.
+- Calls in your browser tab add to them, so the numbers grow while you try the site. They go back to the made-up values in a new session.
+- Nothing is sent anywhere. Real shared counts would need a server (planned).
+
 ## Project structure
 
 ```
@@ -83,6 +92,7 @@ src/admin.js               Admin console: unlock, run mode, call meter
 src/agent-client.js        Calls the agent; redacts identifiers; falls back to keyword rules
 src/recorded.js            Saved-run format, naming, validation, loading
 src/run-store.js           Writes saved runs straight into the project folder (Chrome/Edge)
+src/stats.js               Suggested/dismissed counters (demo numbers + this session)
 src/data/
   kp_resource_opportunity_catalog.csv   The resource catalog (source of truth)
   catalog.js               Loads the catalog, applies link status, matches tags
@@ -99,7 +109,7 @@ docs/ARCHITECTURE.md       Data flow and extension points
 
 ## Changing things
 
-- **Resources:** edit the catalog CSV. Columns: `resource_id`, `resource_name`, `description`, `matching_tags`, `eligibility_description`, `resource_url`, `region`. A row without a name can't be shared. A row with a missing or bad link can, without the link. If you change tags, run `python3 agent/make_vocab.py` and redeploy the agent.
+- **Resources:** edit the catalog CSV. Columns: `resource_id`, `resource_name`, `description`, `matching_tags`, `eligibility_description`, `resource_url`, `region`, plus `times_suggested` and `times_dismissed` (made-up demo usage numbers). A row without a name can't be shared. A row with a missing or bad link can, without the link. If you change tags, run `python3 agent/make_vocab.py` and redeploy the agent.
 - **Members:** add to `M` in `src/data/members.js` (`tr` transcript, `cg` care gaps, `sn` social needs) and a one-line scenario in `SC`.
 - **Record conflicts:** add a rule to `CONFLICTS` in `src/data/tag-rules.js`.
 - **Assistant replies:** `ans()` in `src/app.js` is still scripted.

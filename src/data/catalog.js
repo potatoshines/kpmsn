@@ -1,7 +1,8 @@
 // Resource catalog: reads kp_resource_opportunity_catalog.csv and turns each row into the shape the
 // representative cards use. The CSV is the single source of truth; nothing from it is copied into code.
 //
-//   resource_id, resource_name, description, matching_tags, eligibility_description, resource_url, region
+//   resource_id, resource_name, description, matching_tags, eligibility_description, resource_url, region,
+//   times_suggested, times_dismissed (made-up demo usage numbers, see src/stats.js; optional)
 //
 // Required: resource_name. Without it the card is flagged and cannot be shared.
 // resource_url: when it is missing, not a web address, or marked unreachable in link-status.json, the
@@ -117,6 +118,10 @@ export function normalizeRow(raw) {
     badUrl: rawUrl && !url ? rawUrl : "", // shown to the representative as text, never as a link
     linkNote: "",
     region: clean(raw.region),
+    uses: {
+      suggested: Math.max(0, parseInt(raw.times_suggested, 10) || 0),
+      dismissed: Math.max(0, parseInt(raw.times_dismissed, 10) || 0),
+    },
     tags: [
       ...new Set(
         String(raw.matching_tags ?? "")

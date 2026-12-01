@@ -959,3 +959,18 @@ button.sm {
 .uplnote[hidden] {
   display: none;
 }
+
+/* Shared usage counter on a suggestion card: tiny, muted, explained on hover. */
+.sug .stat {
+  margin-left: 6px;
+  color: var(--mut);
+  font-size: 10px;
+  font-weight: 400;
+  opacity: 0.75;
+  vertical-align: super;
+  cursor: help;
+  white-space: nowrap;
+}
+.sug .stat:empty {
+  display: none;
+}
