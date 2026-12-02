@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 VOCAB = json.loads((pathlib.Path(__file__).parent / "vocabulary.json").read_text())
-MODEL = os.environ.get("MODEL", "gemini-3.8-flash")  # check the exact ID in the console model list
+MODEL = os.environ.get("MODEL", "gemini-3.5-flash-lite")  # the deployed service sets this too; check IDs in the console model list
 # Access control. /tag costs money, so it is closed unless ADMIN_CODE is set (fail closed) and every call
 # must present it. The public website never calls this service; only the team's admin panel does.
 ADMIN_CODE = os.environ.get("ADMIN_CODE", "")

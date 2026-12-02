@@ -134,7 +134,7 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 
 ## Cost and safety
 
-- Only live agent calls cost money, about $0.002 per call. The public site never makes them. The admin meter shows the tokens each page used.
+- Only live agent calls cost money, about $0.0006 per call (measured: ~1,300 tokens in, ~100 out). The public site never makes them. The admin meter shows the tokens each page used.
 - Live calls need the admin code, which the service checks on every request. It's not in this repo. With no `ADMIN_CODE` set, the service refuses everything.
 - Limits, strongest first:
   - Cloud Run max instances and your Google Cloud budget and quotas
@@ -149,16 +149,18 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 
 ### Cost at scale
 
-Each agent call sends the instructions and tag list (~900 tokens, the same every time) plus a few transcript lines, and gets back a short list of tags. Prices below are Gemini 3.8 Flash from Jan 2027 ($1.50 in / $7.50 out per 1M tokens) for a call with about 20 Member lines:
+The agent runs on **Gemini 3.5 Flash-Lite** ($0.30 in / $2.50 out per 1M tokens), set by `MODEL` on the Cloud Run service. One agent call measured about 1,300 tokens in (≈1,100 of it the fixed instructions and tag list) and about 100 out.
 
-| Setup                                                                              | Per customer call | 30M calls a year |
-| ---------------------------------------------------------------------------------- | ----------------- | ---------------- |
-| One agent call per Member line (the original design)                               | ~$0.045           | ~$1.4M           |
-| **Now:** batches of 3, small talk skipped, tags only for new lines, short evidence | ~$0.01            | ~$300K           |
-| Plus cached instructions and a Flash-Lite model                                    | ~$0.003           | ~$100K           |
-| One agent call at the end of each call, batch pricing (no live suggestions)        | ~$0.002           | ~$60K            |
+Estimates for a 10-minute call: about 30 Member lines, a quarter of them small talk.
 
-These are estimates, not measured bills. Speech-to-text, compliance and integration are not included and would likely cost more than the tagging. Settings: `batchLines` and `contextLines` in `src/config.js`, `MODEL` on the Cloud Run service.
+| Setup                                                                   | Agent calls | Per customer call | 10M calls/yr | 30M calls/yr |
+| ----------------------------------------------------------------------- | ----------- | ----------------- | ------------ | ------------ |
+| One agent call per Member line (the original design)                    | ~30         | ~$0.019           | ~$190K       | ~$570K       |
+| **Now:** batches of 3, small talk skipped, tags only for new lines      | ~8          | **~$0.0055**      | **~$55K**    | **~$165K**   |
+| Same, on Gemini 3.1 Flash-Lite ($0.25 / $1.50)                          | ~8          | ~$0.004           | ~$40K        | ~$120K       |
+| One agent call after the call ends, batch pricing (no live suggestions) | 1           | ~$0.001           | ~$10K        | ~$25K        |
+
+The fixed instructions are most of each call, so the number of calls drives cost: raise `batchLines` in `src/config.js` for fewer, later suggestions. Gemini's discounted caching needs a prompt of about 4,096 tokens, so it doesn't apply at this size. These are estimates, not bills, and leave out speech-to-text, compliance and integration, which would likely cost more than the tagging.
 
 ## Known limitations
 
