@@ -39,3 +39,16 @@ conflict") so anyone can replay it for free.
   selected.
 - ✅ Review and the member's message show it without a link.
 - ❌ A link reaches the member, or the card is missing or can't be selected.
+
+**Full-length call** · `KP-100234--full-length-call.txt` · Maria Alvarez
+
+A realistic 10-minute call (60 lines, 34 from the member, 6 of them small talk) for measuring cost
+and checking context over a long call. Reload the page before playing it so the admin meter counts
+only this call.
+
+- ✅ Diabetes help (EDU-03, WELL-08A), utility bill help (SOC-04), and something for stress (WELL-04A,
+  Calm or Headspace).
+- ✅ The meter shows about 10 calls and roughly 13,500 tokens in (measured: 10 calls, 13,444 in, 470
+  out, about half a cent). The six small-talk lines show "skipped: small talk".
+- ❌ Anything from the traps: payment plans (already set up), prescription delivery (picks up fine),
+  maternity (her sister, not on Kaiser), tobacco (quit years ago), gym (walks on her own).

@@ -584,8 +584,15 @@ $("#play").onclick = async () => {
     }
   }
   setPlay(true);
-  tm = setInterval(line, 1600);
+  tm = setInterval(line, lineDelay());
 };
+// Time between lines. Short calls play at a readable 1.6 s per line; a recorded replay of a long call
+// speeds up so the whole call takes about 30 s (never faster than 0.4 s per line). Live runs keep
+// 1.6 s, since each batch waits on the agent anyway.
+function lineDelay() {
+  if (live()) return 1600;
+  return Math.round(Math.min(1600, Math.max(400, 30000 / Math.max(1, txt.length))));
+}
 $("#samp").onchange = (e) => m && pickRun(e.target.value);
 // Loading a .txt makes it the current transcript (the Transcript list shows "Loaded file") until a
 // saved run is picked, another member is looked up, or the mode switches to replay. Reset replays it

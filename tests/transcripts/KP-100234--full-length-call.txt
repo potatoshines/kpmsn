@@ -1,0 +1,60 @@
+Rep: Thank you for calling Member Services, this is Priya. Who do I have the pleasure of speaking with?
+Member: Hi Priya, this is Maria.
+Rep: Hi Maria. Before we start, can you confirm your date of birth and the ZIP code on your account?
+Member: Sure, one second, let me grab my card.
+Member: Okay, I have it. I just read the numbers off for you.
+Rep: Thank you, you're verified. What can I help you with today?
+Member: So I'm calling about two things, maybe three. First, I got a letter saying my A1C came back high again.
+Rep: I'm sorry to hear that. Did your doctor talk with you about the results?
+Member: A little. She said 8.9, and it was 7.6 last spring, so it's going the wrong way.
+Member: I take the metformin every day, I really do. But I don't actually understand what I'm supposed to eat. Everyone tells me something different.
+Rep: That's a really common feeling. Has anyone gone over a meal plan with you?
+Member: Not really. I got a handout when I was first diagnosed, but that was four years ago and I lost it.
+Member: My mom had diabetes too and she lost a toe, so honestly it scares me.
+Rep: That makes sense. It's good that you're calling about it.
+Member: Okay.
+Rep: You said there were a couple of other things?
+Member: Yeah. This one's embarrassing. Our electric company sent a shutoff notice last week.
+Member: We're about two months behind. My hours got cut in March and we just haven't caught up.
+Rep: Thank you for telling me. Is the shutoff date soon?
+Member: The notice says the 18th. I keep my insulin pen for emergencies in the fridge, so I really can't lose power.
+Rep: Understood. That's important, and I'll note it.
+Member: Thanks.
+Rep: Is the medical side of things okay financially? Any Kaiser bills you're worried about?
+Member: No, the Kaiser stuff is fine. I already set up a payment plan for last year's bill and it's almost paid off.
+Rep: Good to hear. And how about prescriptions? Are you able to get those okay?
+Member: Yeah, I pick them up at the pharmacy by my work, it's right there, no problem.
+Rep: Great. You mentioned your hours were cut. How have you been doing with everything?
+Member: Honestly? Not great. I'm not sleeping much. I lie awake doing math about the bills.
+Member: I get headaches, I'm short with my kids, and then I feel guilty about it.
+Rep: That sounds really hard, Maria. Have you talked to anyone about the stress?
+Member: No. I don't think I need a therapist or anything like that. I'm not depressed, I'm just stressed out.
+Member: But if there's something simple, like a class or an app that teaches you how to calm down, I'd try it.
+Rep: That's helpful to know. I'll look for something like that.
+Member: Okay, thank you.
+Rep: Is there anything else going on at home?
+Member: Not really. My sister just found out she's pregnant, so that's been the happy news in the family.
+Rep: Oh, congratulations to your sister!
+Member: Thanks, we're all excited. She's on her husband's insurance though, not Kaiser.
+Rep: Got it. Anything else with your own health I should know about?
+Member: I used to smoke but I quit eight years ago, so at least that's one thing I don't have to worry about.
+Member: My doctor did say I should walk more. There's a park by our apartment, so I can do that on my own.
+Rep: That's great that you have somewhere close.
+Member: Yeah, it's nice.
+Rep: Going back to the diabetes for a moment. Would it help to learn from other people who are managing it too?
+Member: Maybe, yeah. I don't really know anybody else with it except my mom, and she wasn't a great example.
+Member: If there's something online I could do at night after the kids go to bed, that would be best. I can't really get to things during the day.
+Rep: That's good to know. Evenings and online, I'll keep that in mind.
+Member: Mhm.
+Rep: Let me pull together a few things for you. Can I confirm the best number to text you a follow-up?
+Member: Yes, the cell phone number on file is right.
+Rep: Perfect. Is it okay if I include some resources for the electric bill too?
+Member: Yes, please. Anything helps with that one.
+Rep: Of course. Give me just a moment.
+Member: Sure, take your time.
+Rep: Thank you for waiting. I'm sending the text now. It should come through in the next few minutes.
+Member: Okay, great.
+Rep: Is there anything else I can help you with today?
+Member: No, I think that's everything. Thank you so much, Priya.
+Rep: You're very welcome, Maria. Take care of yourself.
+Member: You too. Bye.
