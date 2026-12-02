@@ -21,7 +21,10 @@ Return tags ONLY from this list: {", ".join(VOCAB)}.
 Rules:
 - source "transcript": only when the MEMBER says or clearly implies the need. Representative lines are never evidence.
 - source "profile": only when the profile data directly shows it.
-- Every item needs a short evidence quote (member's words or the profile field). No evidence, no tag.
+- Every item needs an evidence quote of 8 words or fewer (member's words or the profile field). No evidence, no tag.
+- If the input has "tag_turns", tag only those turns. Other turns are context for meaning: never tag them.
+- Set each item's "turn" to the turn its evidence comes from.
+- Do not tag a need the member says is already met or is not a problem (for example "I already have a ride to my appointments" or "cost isn't an issue for us").
 - Do not guess eligibility. Do not infer conditions the data does not state. Return [] if nothing applies.
 - If the member's need is not covered by any tag in the list, return no tag for it. Never substitute a loosely related or general tag (such as community_resource_navigation) for a specific need the list does not cover."""
 
@@ -35,7 +38,7 @@ SCHEMA = {
             "turn": {"type": "integer"},
             "evidence": {"type": "string"},
         },
-        "required": ["tag", "source", "evidence"]}}},
+        "required": ["tag", "source", "turn", "evidence"]}}},
     "required": ["items"],
 }
 
@@ -46,6 +49,7 @@ class Turn(BaseModel):
 
 class Req(BaseModel):
     transcript: list[Turn] = Field(max_length=MAX_TURNS)
+    tag_turns: list[int] = Field(default=[], max_length=MAX_TURNS)  # empty = tag every turn
     profile: dict = {}
 
 app = FastAPI()
@@ -55,8 +59,15 @@ _client = None
 _THINK = [dict(thinking_level="MINIMAL"), dict(thinking_level="LOW"), dict(thinking_budget=0), None]
 _think_ok = None  # index of the first thinking setting the model accepted
 
-def call_model(prompt: str) -> str:
-    """The only function that talks to Google. Tests replace it."""
+def _usage(r) -> dict:
+    """Token counts Google reports for one call (thinking is billed as output)."""
+    u = getattr(r, "usage_metadata", None)
+    n = lambda k: int(getattr(u, k, 0) or 0)
+    return {"in": n("prompt_token_count"), "out": n("candidates_token_count") + n("thoughts_token_count"),
+            "cached": n("cached_content_token_count")}
+
+def call_model(prompt: str) -> str | tuple[str, dict]:
+    """The only function that talks to Google. Tests replace it. Returns (text, token usage)."""
     global _client, _think_ok
     from google import genai
     from google.genai import types
@@ -82,7 +93,7 @@ def call_model(prompt: str) -> str:
         if _think_ok is None:
             _think_ok = i
             logging.warning("using thinking option %s", _THINK[i])
-        return r.text
+        return r.text, _usage(r)
     raise last
 
 # In-memory counters: best effort. They reset when the instance restarts (it scales to zero when idle),
@@ -132,17 +143,23 @@ def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
     if _remaining() <= 0:
         raise HTTPException(429, "daily limit reached")
     _used["n"] += 1
-    prompt = json.dumps({"transcript": [t.model_dump() for t in req.transcript], "profile": req.profile})
+    body = {"transcript": [t.model_dump() for t in req.transcript], "profile": req.profile}
+    if req.tag_turns:
+        body["tag_turns"] = req.tag_turns
     try:
-        data = json.loads(call_model(prompt))
+        out = call_model(json.dumps(body))
+        text, usage = out if isinstance(out, tuple) else (out, None)
+        data = json.loads(text)
     except Exception as e:  # never leak model errors to the browser
         logging.exception("model call failed")
         raise HTTPException(502, "tagging failed") from e
-    ok, items = set(VOCAB), []
+    ok, items, want = set(VOCAB), [], set(req.tag_turns)
     for i in data.get("items", []):
         t = re.sub(r"[\s-]+", "_", str(i.get("tag", "")).strip().lower())
-        if t in ok and i.get("evidence"):
+        if want and i.get("source") == "transcript" and i.get("turn") not in want:
+            logging.warning("dropped tag %r for context turn %r", i.get("tag"), i.get("turn"))
+        elif t in ok and i.get("evidence"):
             items.append({**i, "tag": t})
         else:
             logging.warning("dropped tag %r", i.get("tag"))
-    return {"items": items, "remaining": _remaining(), "limit": DAILY_LIMIT, "model": MODEL}
+    return {"items": items, "remaining": _remaining(), "limit": DAILY_LIMIT, "model": MODEL, "usage": usage}

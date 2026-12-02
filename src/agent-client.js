@@ -1,5 +1,5 @@
-// Client for the tagging agent. Sends one new member line (plus a little context) to POST {url}/tag and
-// returns the tags in the shape applyTags() expects:
+// Client for the tagging agent. Sends one or more new member lines (plus a little context) to
+// POST {url}/tag and returns the tags in the shape applyTags() expects:
 //   { tag, source: "transcript", turn, evidence }
 // The agent costs money per call, so it is only used with the admin code (sent as x-admin-code and
 // checked by the server). With no code, nothing is ever sent. Nothing here throws: if the agent is off,
@@ -13,6 +13,12 @@
 import { AGENT } from "./config.js";
 import { tagLine } from "./data/tag-rules.js";
 import { normTag } from "./data/catalog.js";
+
+// Pleasantries that never carry a need. Live mode skips the agent for these (no call, no tokens).
+// Kept narrow on purpose: "yes", "no" and "not really" are answers and still go to the agent.
+const FILLER =
+  /^(?:(?:ok(?:ay)?|alright|all right|great|perfect|sure|cool|got it|sounds good|mhm|uh[- ]?huh|hmm|hi|hello|hey|bye|goodbye|good ?bye|thanks?|thank you|thank you so much|thanks so much|you too|have a (?:good|great|nice) (?:day|one)|that'?s (?:all|it|great|perfect))[\s,.!]*)+$/i;
+export const isFiller = (text) => FILLER.test(String(text || "").trim());
 
 const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -50,6 +56,14 @@ export function createAgent({
     budget = null; // { remaining, limit, model } from the server's last reply
   const base = () => String(cfg.url || "").replace(/\/+$/, "");
   const enabled = () => !!cfg.url && !!getCode();
+  const tokens = { in: 0, out: 0, cached: 0, calls: 0 };
+  const count = (u) => {
+    if (!u || typeof u !== "object") return;
+    tokens.in += +u.in || 0;
+    tokens.out += +u.out || 0;
+    tokens.cached += +u.cached || 0;
+    tokens.calls++;
+  };
   const note = (b) => {
     if (b && typeof b.remaining === "number")
       budget = { remaining: b.remaining, limit: b.limit, model: b.model || budget?.model || "" };
@@ -87,37 +101,51 @@ export function createAgent({
     }
   }
 
-  // lines: [[speaker, text], ...] with the new line last; turn: that line's number (1-based).
-  async function tagMemberLine(lines, turn, member) {
-    const text = lines[lines.length - 1][1];
-    const rules = (mode, reason) => ({ items: tagLine(text, turn), mode, reason });
+  // Tags one or more Member lines in a single agent call.
+  // lines: the transcript so far, [[speaker, text], ...]; line k is turn k + 1.
+  // turns: the Member turns to tag. Earlier lines (cfg.contextLines before the first turn) and any
+  // lines in between go along as context only; the server tells the model not to tag them.
+  // Returns { items, mode, reason }, each item carrying the turn it belongs to.
+  async function tagTurns(lines, turns, member) {
+    const want = [...new Set(turns)].sort((a, b) => a - b);
+    const textOf = (t) => String(lines[t - 1]?.[1] ?? "");
+    const rules = (mode, reason) => ({
+      items: want.flatMap((t) => tagLine(textOf(t), t)),
+      mode,
+      reason,
+    });
+    if (!want.length) return { items: [], mode: enabled() ? "agent" : "rules" };
     if (!enabled()) return rules("rules");
-    const first = Math.max(0, lines.length - 1 - (cfg.contextLines ?? 2));
-    const send = lines.slice(first).map(([w, t], k) => ({
-      turn: turn - (lines.length - 1 - (first + k)),
+    const first = Math.max(0, want[0] - 1 - (cfg.contextLines ?? 2)),
+      last = want[want.length - 1];
+    const send = lines.slice(first, last).map(([w, t], k) => ({
+      turn: first + k + 1,
       speaker: String(w).toLowerCase() === "member" ? "member" : "representative",
       text: redact(t, member),
     }));
-    const key = JSON.stringify([send, turn]);
+    const key = JSON.stringify([send, want]);
     if (cache.has(key)) return { items: cache.get(key).map((x) => ({ ...x })), mode: "agent" };
     if (calls >= (cfg.maxCalls ?? 150)) return rules("fallback", "limit");
     calls++;
     try {
-      const res = await post("/tag", { transcript: send, profile: {} }, getCode());
+      const res = await post("/tag", { transcript: send, tag_turns: want, profile: {} }, getCode());
       if (res.status === 401 || res.status === 503) return rules("fallback", "unauthorized");
       if (res.status === 429) return rules("fallback", "limit");
       if (!res.ok) throw new Error("HTTP " + res.status);
       const body = await res.json();
       if (!body || !Array.isArray(body.items)) throw new Error("unexpected response");
       note(body);
+      count(body.usage);
       const seen = new Set(),
         items = [];
       for (const it of body.items) {
         const tag = normTag(it?.tag);
-        // Only tags about the new line count; context lines were tagged when they played.
-        if (!tag || seen.has(tag) || (it.turn != null && it.turn !== turn)) continue;
-        seen.add(tag);
-        items.push({ tag, source: "transcript", turn, evidence: text });
+        // An item with no turn can only be placed when one line was asked about.
+        const turn = it?.turn == null && want.length === 1 ? want[0] : it?.turn;
+        // Only tags about the asked-for lines count; context lines were tagged when they played.
+        if (!tag || !want.includes(turn) || seen.has(turn + " " + tag)) continue;
+        seen.add(turn + " " + tag);
+        items.push({ tag, source: "transcript", turn, evidence: textOf(turn) });
       }
       cache.set(key, items);
       return { items: items.map((x) => ({ ...x })), mode: "agent" };
@@ -126,8 +154,19 @@ export function createAgent({
       return rules("fallback", "error");
     }
   }
+  // One line at a time: the original interface, kept for callers and tests.
+  const tagMemberLine = (lines, turn, member) => tagTurns(lines, [turn], member);
   return {
     tagMemberLine,
+    tagTurns,
+    // How many Member lines to collect before calling the agent. Rules are free, so 1 without it.
+    get batchLines() {
+      return enabled() ? Math.max(1, Math.floor(cfg.batchLines ?? 1)) : 1;
+    },
+    // Tokens the agent reported for this page's calls: { in, out, cached, calls }.
+    get tokens() {
+      return { ...tokens };
+    },
     verify,
     get enabled() {
       return enabled();

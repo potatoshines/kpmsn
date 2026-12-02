@@ -79,3 +79,22 @@ def test_input_limits(monkeypatch):
     assert c.post("/tag", json=big, headers=GOOD).status_code == 422
     many = {"transcript": [{"turn": k, "speaker": "member", "text": "x"} for k in range(61)]}
     assert c.post("/tag", json=many, headers=GOOD).status_code == 422
+
+
+def test_tag_turns_only_tags_the_asked_lines_and_reports_tokens(monkeypatch):
+    seen = {}
+    def fake(p):
+        seen["prompt"] = json.loads(p)
+        return json.dumps({"items": [
+            {"tag": "medical_bills", "source": "transcript", "turn": 1, "evidence": "this bill"},
+            {"tag": "payment_difficulty", "source": "transcript", "turn": 2, "evidence": "can't pay"},
+        ]}), {"in": 900, "out": 40, "cached": 0}
+    monkeypatch.setattr(main, "call_model", fake)
+    two = {"transcript": body["transcript"] + [{"turn": 2, "speaker": "member", "text": "I can't pay"}],
+           "tag_turns": [2], "profile": {}}
+    j = c.post("/tag", json=two, headers=GOOD).json()
+    assert seen["prompt"]["tag_turns"] == [2]
+    assert [i["tag"] for i in j["items"]] == ["payment_difficulty"]
+    assert j["usage"] == {"in": 900, "out": 40, "cached": 0}
+    c.post("/tag", json=body, headers=GOOD)  # an older client without tag_turns: tag every turn
+    assert "tag_turns" not in seen["prompt"]

@@ -11,7 +11,7 @@ import { M, SC } from "./data/members.js";
 import { loadCatalog, emptyCatalog, matchTags, normTag, humanTag } from "./data/catalog.js";
 import { RULES, tagProfile, tagText, recordContext, conflicts } from "./data/tag-rules.js";
 import { esc, escAttr, nameOf, isFlagged, cardParts, linkProblem } from "./card.js";
-import { createAgent } from "./agent-client.js";
+import { createAgent, isFiller } from "./agent-client.js";
 import { createAdmin } from "./admin.js";
 import { createStats } from "./stats.js";
 import { loadRun, loadIndex, runsFor, runItems, buildRun, fileFor } from "./recorded.js";
@@ -215,8 +215,14 @@ function line() {
   $("#tr").scrollTop = 1e5;
   if (w == "Member") {
     if (live()) {
-      tagLog[i] = null; // waiting for the agent
-      queueTagging(t);
+      if (agent.enabled && isFiller(t)) {
+        // Small talk ("Okay, thanks!"): no agent call, nothing to tag.
+        tagLog[i] = { tags: [], via: "skipped: small talk" };
+        runLog[i] = [];
+      } else {
+        tagLog[i] = null; // waiting for the agent
+        batch.push(i);
+      }
     } else if (rec) {
       tagLog[i] = { tags: rec.tags[i] || [] };
       applyTags(runItems(rec, i));
@@ -224,13 +230,15 @@ function line() {
     }
     drawTags();
   }
+  // Member lines go to the agent in batches of agent.batchLines; whatever is left goes when the call ends.
+  if (batch.length && (batch.length >= agent.batchLines || i >= txt.length)) queueTagging();
   if (i >= txt.length) {
     updateSave();
     draw(); // the call is over: shows the "no approved resource" note when nothing matched
   }
 }
 // The whole transcript has played and every agent answer is in.
-const callDone = () => !!m && txt.length > 0 && i >= txt.length && !pending;
+const callDone = () => !!m && txt.length > 0 && i >= txt.length && !pending && !batch.length;
 // Live or recorded? Live needs the unlocked admin console with "Live agent" selected.
 const live = () => !!admin && admin.unlocked && admin.mode === "live";
 let rec = null, // the recorded run being replayed (or whose transcript is being run live)
@@ -248,6 +256,7 @@ let rec = null, // the recorded run being replayed (or whose transcript is being
   loadingRec = false,
   runLog = {}, // live run: line number -> tags the agent returned
   runClean = true, // false as soon as one line was tagged by the fallback rules
+  batch = [], // live run: Member turns collected for the next agent call
   pending = 0;
 function setPlay(on) {
   const b = $("#play");
@@ -258,7 +267,7 @@ function setPlay(on) {
   const sb = $("#simb");
   sb.className = "simb" + (on ? " on" : "");
   sb.textContent = live()
-    ? "Live agent · each Member line costs credits"
+    ? "Live agent · agent calls cost credits"
     : on
       ? "Simulating a call · replaying a recorded agent run"
       : "Press Recording to simulate a call.";
@@ -269,7 +278,8 @@ function updateSave() {
   let why = "";
   if (!live()) why = "Switch to Live agent to record a run.";
   else if (!m) why = "Look up a member first.";
-  else if (!txt.length || i < txt.length || pending) why = "Play the whole call to the end first.";
+  else if (!txt.length || i < txt.length || pending || batch.length)
+    why = "Play the whole call to the end first.";
   else if (!runClean)
     why =
       "Some lines used the fallback rules, so this is not a pure agent run. Reset and run again.";
@@ -313,8 +323,8 @@ function download(name, text) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-// Member lines go to the agent one at a time, in order, so cards keep the first line that produced
-// them. `gen` changes on every reset, so a slow answer for an old transcript is dropped.
+// Batches of Member lines go to the agent in order, so cards keep the first line that produced them.
+// `gen` changes on every reset, so a slow answer for an old transcript is dropped.
 let gen = 0,
   chain = Promise.resolve();
 const STATUS = {
@@ -324,25 +334,26 @@ const STATUS = {
   unauthorized: "Tagging: keyword rules (the server refused the admin code)",
   limit: "Tagging: keyword rules (agent call limit reached)",
 };
-function queueTagging(t) {
+function queueTagging() {
   const g = gen,
     mm = m,
-    turn = i,
-    lines = txt.slice(0, i);
+    turns = batch,
+    lines = txt.slice(0, Math.max(...turns));
+  batch = [];
   pending++;
   chain = chain
-    .then(() => agent.tagMemberLine(lines, turn, mm))
+    .then(() => agent.tagTurns(lines, turns, mm))
     .then(({ items, mode, reason }) => {
       if (g !== gen) return;
       pending--;
-      if (mode === "agent") runLog[turn] = items.map((x) => x.tag);
-      else runClean = false;
-      tagLog[turn] = {
-        tags: items.map((x) => x.tag),
-        via: mode === "agent" ? "" : "keyword rules",
-      };
+      for (const turn of turns) {
+        const tags = items.filter((x) => x.turn === turn).map((x) => x.tag);
+        if (mode === "agent") runLog[turn] = tags;
+        tagLog[turn] = { tags, via: mode === "agent" ? "" : "keyword rules" };
+      }
+      if (mode !== "agent") runClean = false;
       drawTags();
-      applyTags(items);
+      applyTags(items.sort((a, b) => a.turn - b.turn));
       const st = $("#agentst");
       if (st && (mode === "fallback" || !st.dataset.mode || st.dataset.mode === "agent"))
         ((st.dataset.mode = mode),
@@ -484,6 +495,7 @@ function clr() {
   runLog = {};
   runClean = true;
   pending = 0;
+  batch = [];
   tagLog = {};
   drawTags();
   const st = $("#agentst");

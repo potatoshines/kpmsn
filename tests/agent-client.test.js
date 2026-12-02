@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAgent, redact } from "../src/agent-client.js";
+import { createAgent, redact, isFiller } from "../src/agent-client.js";
 import { M } from "../src/data/members.js";
 
 const maria = M[0];
@@ -176,4 +176,81 @@ test("the agent's reply updates the remaining-call budget", async () => {
   });
   await a.tagMemberLine(lines, 3, maria);
   assert.equal(a.budget.remaining, 41);
+});
+
+test("tagTurns: one call for several Member lines, tags placed on their own line", async () => {
+  let body,
+    n = 0;
+  const call = [
+    ["Rep", "How can I help?"],
+    ["Member", "I cannot afford this bill"],
+    ["Rep", "I see."],
+    ["Member", "And I have no ride to the clinic"],
+    ["Member", "My wife's stroke has worn me out"],
+  ];
+  const a = mk({
+    fetchFn: async (u, o) => (
+      n++,
+      (body = JSON.parse(o.body)),
+      {
+        ok: true,
+        json: async () => ({
+          items: [
+            { tag: "payment_difficulty", turn: 2, evidence: "x" },
+            { tag: "transportation", turn: 4, evidence: "x" },
+            { tag: "caregiver_burnout", turn: 5, evidence: "x" },
+            { tag: "medical_bills", turn: 1, evidence: "x" }, // a context line: dropped
+            { tag: "food_insecurity", evidence: "x" }, // no turn with several lines: dropped
+          ],
+          usage: { in: 950, out: 30, cached: 0 },
+        }),
+      }
+    ),
+  });
+  const r = await a.tagTurns(call, [2, 4, 5], maria);
+  assert.equal(n, 1);
+  assert.deepEqual(body.tag_turns, [2, 4, 5]);
+  assert.deepEqual(
+    body.transcript.map((t) => t.turn),
+    [1, 2, 3, 4, 5],
+  );
+  assert.deepEqual(
+    r.items.map((x) => [x.turn, x.tag]),
+    [
+      [2, "payment_difficulty"],
+      [4, "transportation"],
+      [5, "caregiver_burnout"],
+    ],
+  );
+  assert.equal(r.items[2].evidence, call[4][1]);
+  assert.deepEqual(a.tokens, { in: 950, out: 30, cached: 0, calls: 1 });
+  assert.equal(a.batchLines, 1); // not set: one line per call
+  assert.equal(createAgent({ cfg: { ...cfg, batchLines: 3 }, getCode: () => "c" }).batchLines, 3);
+  assert.equal(createAgent({ cfg, getCode: () => "" }).batchLines, 1); // keyword rules: no batching
+});
+
+test("tagTurns falls back to keyword rules per line", async () => {
+  const a = createAgent({ cfg: { ...cfg, url: "" } });
+  const r = await a.tagTurns(
+    [
+      ["Member", "hello"],
+      ["Member", "I cannot afford this bill"],
+    ],
+    [1, 2],
+  );
+  assert.equal(r.mode, "rules");
+  assert.ok(r.items.every((x) => x.turn === 2));
+});
+
+test("isFiller: pleasantries only, never answers or needs", () => {
+  for (const t of ["Okay, thanks!", "Thank you so much, bye.", "Have a great day", "mhm"])
+    assert.equal(isFiller(t), true, t);
+  for (const t of [
+    "Yes",
+    "No.",
+    "Not really",
+    "Okay, I can't pay the bill",
+    "Thanks, but I'm scared",
+  ])
+    assert.equal(isFiller(t), false, t);
 });

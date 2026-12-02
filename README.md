@@ -26,7 +26,7 @@ A prototype dashboard for health-plan customer-service representatives. A rep lo
 
 **For admins** (the lock icon, top right; the server checks the code)
 
-- **Live agent** mode sends each Member line to the agent (costs credits). **Recorded replay** stays free.
+- **Live agent** mode sends Member lines to the agent in batches of 3 (costs credits) and skips small talk like "Okay, thanks". **Recorded replay** stays free.
 - Load a `.txt` transcript, **Step**, **Reset**, and an agent-call meter.
 - **Tags from this run** (small, under the transcript) lists the tags for each Member line.
 - **Save this run** turns a live run into a free replay for everyone (see below).
@@ -134,7 +134,7 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 
 ## Cost and safety
 
-- Only live agent calls cost money, a fraction of a cent per Member line. The public site never makes them.
+- Only live agent calls cost money, about $0.002 per call. The public site never makes them. The admin meter shows the tokens each page used.
 - Live calls need the admin code, which the service checks on every request. It's not in this repo. With no `ADMIN_CODE` set, the service refuses everything.
 - Limits, strongest first:
   - Cloud Run max instances and your Google Cloud budget and quotas
@@ -146,6 +146,19 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 
 - Before any text leaves the browser, the member's name, ID, phone, date of birth and address are removed. Only Member lines are sent; profile data never is.
 - **Fictional data only.** Real member data would need private endpoints, real authentication and a compliance review.
+
+### Cost at scale
+
+Each agent call sends the instructions and tag list (~900 tokens, the same every time) plus a few transcript lines, and gets back a short list of tags. Prices below are Gemini 3.8 Flash from Jan 2027 ($1.50 in / $7.50 out per 1M tokens) for a call with about 20 Member lines:
+
+| Setup                                                                              | Per customer call | 30M calls a year |
+| ---------------------------------------------------------------------------------- | ----------------- | ---------------- |
+| One agent call per Member line (the original design)                               | ~$0.045           | ~$1.4M           |
+| **Now:** batches of 3, small talk skipped, tags only for new lines, short evidence | ~$0.01            | ~$300K           |
+| Plus cached instructions and a Flash-Lite model                                    | ~$0.003           | ~$100K           |
+| One agent call at the end of each call, batch pricing (no live suggestions)        | ~$0.002           | ~$60K            |
+
+These are estimates, not measured bills. Speech-to-text, compliance and integration are not included and would likely cost more than the tagging. Settings: `batchLines` and `contextLines` in `src/config.js`, `MODEL` on the Cloud Run service.
 
 ## Known limitations
 

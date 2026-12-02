@@ -70,7 +70,12 @@ export function createAdmin({ agent, setCode, onChange = () => {}, doc = documen
     el.hidden = false;
     el.max = b.limit;
     el.value = used;
-    $("#admmeterT").textContent = `Agent calls today: ${used} of ${b.limit}`;
+    const t = agent.tokens;
+    $("#admmeterT").textContent =
+      `Agent calls today: ${used} of ${b.limit}` +
+      (t?.calls
+        ? ` · this page: ${t.calls} call${t.calls > 1 ? "s" : ""}, ${t.in.toLocaleString()} tokens in${t.cached ? ` (${t.cached.toLocaleString()} cached)` : ""}, ${t.out.toLocaleString()} out`
+        : "");
     $("#adm").classList.toggle("low", b.remaining <= Math.ceil(b.limit * 0.1));
   }
   function open(on) {
