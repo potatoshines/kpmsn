@@ -1,4 +1,4 @@
-// Member Service Navigator: workspace, profile and the one-way member follow-up message.
+// Member Success Navigator: workspace, profile and the one-way member follow-up message.
 // Two ways to run a call:
 //  - Public (default): the one Recording button replays a RECORDED run of the real agent
 //    (src/data/recorded/<member>[--<variant>].json, see recorded.js), picked from the Transcript list.

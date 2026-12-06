@@ -1,4 +1,4 @@
-"""Profile curator for the KP Member Service Navigator.
+"""Profile curator for the KP Member Success Navigator.
 
 Turns a raw member record (the shape used in src/data/members.js) into two parts:
 
