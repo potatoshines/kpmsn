@@ -1,7 +1,7 @@
 {
   "version": 1,
   "member": "KP-100234",
-  "recordedAt": "2026-12-01T17:14:48.074Z",
+  "recordedAt": "2026-12-06T22:41:58.494Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -10,37 +10,44 @@
     ],
     [
       "Member",
-      "Hi, I got a medical bill and I can’t afford the full amount right now."
+      "Hi. I just got back from picking up my metformin at the pharmacy, and there was a bill from Kaiser waiting in my mailbox."
     ],
     [
       "Rep",
-      "I’m sorry to hear that. Can you tell me more?"
+      "I’m sorry to hear that. What does the bill say?"
     ],
     [
       "Member",
-      "It’s $412 and I’m struggling with rent this month too."
-    ],
-    [
-      "Member",
-      "Is there a payment plan, monthly, so I can pay over time?"
+      "It says I owe $412. I really can’t afford that right now, it’s way more than I expected."
     ],
     [
       "Rep",
-      "Let me look into options for you."
+      "I understand. Is anything else making things hard right now?"
+    ],
+    [
+      "Member",
+      "Money’s just tight. Between that bill and driving across town to the pharmacy every month after work, it all adds up."
+    ],
+    [
+      "Rep",
+      "Let me look into what’s available to help you."
     ]
   ],
   "tags": {
-    "2": [
-      "medical_bills",
+    "2": [],
+    "4": [
       "high_medical_costs",
+      "outstanding_balance",
       "payment_difficulty"
     ],
-    "4": [
-      "rent_assistance"
-    ],
-    "5": [
-      "installment_payments",
-      "payment_plans"
+    "6": [
+      "pharmacy_access"
     ]
+  },
+  "priority": {
+    "high_medical_costs": "high",
+    "outstanding_balance": "high",
+    "payment_difficulty": "high",
+    "pharmacy_access": "medium"
   }
 }
