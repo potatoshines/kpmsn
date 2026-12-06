@@ -255,6 +255,7 @@ let rec = null, // the recorded run being replayed (or whose transcript is being
   tagLog = {}, // line number -> { tags, via } for "Tags from this run"; null while the agent answers
   loadingRec = false,
   runLog = {}, // live run: line number -> tags the agent returned
+  runPrio = {}, // live run: tag -> the highest priority the agent gave it
   runClean = true, // false as soon as one line was tagged by the fallback rules
   batch = [], // live run: Member turns collected for the next agent call
   pending = 0;
@@ -349,6 +350,9 @@ function queueTagging() {
       for (const turn of turns) {
         const tags = items.filter((x) => x.turn === turn).map((x) => x.tag);
         if (mode === "agent") runLog[turn] = tags;
+        for (const x of items)
+          if (mode === "agent" && x.turn === turn && x.priority)
+            runPrio[x.tag] = higher(runPrio[x.tag], x.priority);
         tagLog[turn] = { tags, via: mode === "agent" ? "" : "keyword rules" };
       }
       if (mode !== "agent") runClean = false;
@@ -391,9 +395,17 @@ function applyTags(items) {
         s = sug[hit.id] || (sug[hit.id] = {});
       if (key == "pf") {
         if (!s.pf) s.pf = why.evidence;
-      } else if (!s.tr) Object.assign(s, { tr: why.evidence, at: why.turn, tt: hit.tags });
+      } else {
+        if (!s.tr) Object.assign(s, { tr: why.evidence, at: why.turn, tt: hit.tags });
+        for (const x of g) if (hit.tags.includes(normTag(x.tag))) s.pri = higher(s.pri, x.priority);
+      }
     }
 }
+// Priority: the agent rates each need high, medium or low. Cards sort high first; unrated cards
+// (profile-only, keyword rules, older recordings) go after medium and before low. Ties keep call order.
+const RANK = { high: 0, medium: 1, "": 2, low: 3 };
+const higher = (a = "", b = "") => (!b ? a : !a || RANK[b] < RANK[a] ? b : a);
+const byPriority = (a, b) => (RANK[sug[a].pri || ""] ?? 2) - (RANK[sug[b].pri || ""] ?? 2);
 function draw() {
   const ks = Object.keys(sug),
     tk = ks.filter((k) => sug[k].tr),
@@ -410,7 +422,7 @@ function draw() {
         counted.add(k);
         stats.hit(k, "suggested");
       }
-  const shown = ks.filter((k) => flt == "all" || sug[k][flt]);
+  const shown = ks.filter((k) => flt == "all" || sug[k][flt]).sort(byPriority);
   $("#sugs").innerHTML = catalogError
     ? `<p class="err">${esc(catalogError)} Resource suggestions are unavailable. If you opened index.html directly, run npm start instead.</p>`
     : shown.length
@@ -430,7 +442,7 @@ function draw() {
                   : noLink
                     ? "⚠ Link unavailable"
                     : "● Potentially relevant";
-            return `<div class="card sug ${on ? "sel" : ""}">${title}${statHtml(k)}<div class="tags">${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
+            return `<div class="card sug ${on ? "sel" : ""}">${title}${statHtml(k)}<div class="tags">${s.pri === "high" ? '<span class="tag v">High priority</span>' : ""}${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
           })
           .join("")
       : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : callDone() ? "" : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;
@@ -493,6 +505,7 @@ function clr() {
   gen++;
   i = 0;
   runLog = {};
+  runPrio = {};
   runClean = true;
   pending = 0;
   batch = [];
@@ -845,6 +858,7 @@ admin.onSave(async () => {
     name: $("#asavename").value,
     transcript: txt.map((l) => [...l]),
     tagsByTurn: runLog,
+    priority: runPrio,
     model: agent.budget?.model,
   });
   if (!r.ok) return admin.setSave(false, "Could not save: " + r.error);

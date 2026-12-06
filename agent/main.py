@@ -15,15 +15,18 @@ DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "300"))  # model calls per UTC d
 LOCK_AFTER, LOCK_SECONDS = 8, 600  # wrong codes allowed per client before it is locked out for a while
 ORIGINS = [o for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o]
 MAX_TURNS, MAX_CHARS = 60, 600
+PRIORITIES = ("high", "medium", "low")
 
 SYSTEM = f"""You tag a health-plan member's call so a separate program can look up support resources.
 Return tags ONLY from this list: {", ".join(VOCAB)}.
 Rules:
 - source "transcript": only when the MEMBER says or clearly implies the need. Representative lines are never evidence.
+- A recurring hassle the member describes in getting care or medicine (for example regular trips across town to the pharmacy, or missing work to reach appointments) clearly implies the matching access need, even if they do not ask for help.
 - source "profile": only when the profile data directly shows it.
 - Every item needs an evidence quote of 8 words or fewer (member's words or the profile field). No evidence, no tag.
 - If the input has "tag_turns", tag only those turns. Other turns are context for meaning: never tag them.
 - Set each item's "turn" to the turn its evidence comes from.
+- Set each item's "priority": "high" if it is urgent or the member is at risk soon (a shutoff notice, running out of medicine, a bill they cannot pay), "medium" for a real need with no deadline, "low" for a convenience.
 - Do not tag a need the member says is already met or is not a problem (for example "I already have a ride to my appointments" or "cost isn't an issue for us").
 - Do not guess eligibility. Do not infer conditions the data does not state. Return [] if nothing applies.
 - If the member's need is not covered by any tag in the list, return no tag for it. Never substitute a loosely related or general tag (such as community_resource_navigation) for a specific need the list does not cover."""
@@ -37,8 +40,9 @@ SCHEMA = {
             "source": {"type": "string", "enum": ["transcript", "profile"]},
             "turn": {"type": "integer"},
             "evidence": {"type": "string"},
+            "priority": {"type": "string", "enum": ["high", "medium", "low"]},
         },
-        "required": ["tag", "source", "turn", "evidence"]}}},
+        "required": ["tag", "source", "turn", "evidence", "priority"]}}},
     "required": ["items"],
 }
 
@@ -159,7 +163,8 @@ def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
         if want and i.get("source") == "transcript" and i.get("turn") not in want:
             logging.warning("dropped tag %r for context turn %r", i.get("tag"), i.get("turn"))
         elif t in ok and i.get("evidence"):
-            items.append({**i, "tag": t})
+            p = str(i.get("priority", "")).strip().lower()
+            items.append({**i, "tag": t, "priority": p if p in PRIORITIES else "medium"})
         else:
             logging.warning("dropped tag %r", i.get("tag"))
     return {"items": items, "remaining": _remaining(), "limit": DAILY_LIMIT, "model": MODEL, "usage": usage}

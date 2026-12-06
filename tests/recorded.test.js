@@ -174,3 +174,34 @@ test("loadRun loads a named variant and refuses another member's file", async ()
   assert.equal((await loadRun("KP-1", "KP-2.json", fetchFn)).ok, false);
   assert.equal((await loadRun("KP-1", "../x.json", fetchFn)).ok, false);
 });
+
+test("priority: saved with a run, checked on load, and attached on replay", async () => {
+  const { buildRun, validateRun, runItems } = await import("../src/recorded.js");
+  const r = buildRun({
+    member: "KP-100234",
+    name: "",
+    transcript: [["Member", "I can't pay this bill and the pharmacy trips are hard"]],
+    tagsByTurn: { 1: ["payment_difficulty", "home_delivery"] },
+    priority: { payment_difficulty: "high", home_delivery: "low" },
+    model: "m",
+  });
+  assert.equal(r.ok, true);
+  const v = validateRun(JSON.parse(r.json), "KP-100234");
+  assert.deepEqual(
+    runItems(v.run, 1).map((x) => [x.tag, x.priority]),
+    [
+      ["payment_difficulty", "high"],
+      ["home_delivery", "low"],
+    ],
+  );
+  // Older runs have no priority: still valid, replayed unrated.
+  const old = JSON.parse(r.json);
+  delete old.priority;
+  assert.equal(runItems(validateRun(old, "KP-100234").run, 1)[0].priority, "");
+  // Bad values are dropped, a wrong shape is refused.
+  assert.deepEqual(
+    validateRun({ ...old, priority: { home_delivery: "urgent" } }, "KP-100234").run.priority,
+    {},
+  );
+  assert.equal(validateRun({ ...old, priority: ["high"] }, "KP-100234").ok, false);
+});

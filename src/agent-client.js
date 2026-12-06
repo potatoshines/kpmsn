@@ -19,6 +19,8 @@ import { normTag } from "./data/catalog.js";
 const FILLER =
   /^(?:(?:ok(?:ay)?|alright|all right|great|perfect|sure|cool|got it|sounds good|mhm|uh[- ]?huh|hmm|hi|hello|hey|bye|goodbye|good ?bye|thanks?|thank you|thank you so much|thanks so much|you too|have a (?:good|great|nice) (?:day|one)|that'?s (?:all|it|great|perfect))[\s,.!]*)+$/i;
 export const isFiller = (text) => FILLER.test(String(text || "").trim());
+// How urgent the agent rated a need: "high", "medium" or "low" ("" when not rated).
+export const PRIORITY = ["high", "medium", "low"];
 
 const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -145,7 +147,8 @@ export function createAgent({
         // Only tags about the asked-for lines count; context lines were tagged when they played.
         if (!tag || !want.includes(turn) || seen.has(turn + " " + tag)) continue;
         seen.add(turn + " " + tag);
-        items.push({ tag, source: "transcript", turn, evidence: textOf(turn) });
+        const priority = PRIORITY.includes(it?.priority) ? it.priority : "";
+        items.push({ tag, source: "transcript", turn, evidence: textOf(turn), priority });
       }
       cache.set(key, items);
       return { items: items.map((x) => ({ ...x })), mode: "agent" };

@@ -28,6 +28,7 @@ A prototype dashboard for health-plan customer-service representatives. A rep lo
 
 - **Live agent** mode sends Member lines to the agent in batches of 3 (costs credits) and skips small talk like "Okay, thanks". **Recorded replay** stays free.
 - Load a `.txt` transcript, **Step**, **Reset**, and an agent-call meter.
+- **Priority:** the agent rates each need high, medium or low. Cards sort high first, and urgent ones show **High priority**. Saved runs keep the ratings; older runs replay unsorted.
 - **Tags from this run** (small, under the transcript) lists the tags for each Member line.
 - **Save this run** turns a live run into a free replay for everyone (see below).
 - Eval cases can mark a real catalog link as broken for that case only (`src/data/fixtures.json`).

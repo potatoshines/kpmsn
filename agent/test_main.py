@@ -98,3 +98,14 @@ def test_tag_turns_only_tags_the_asked_lines_and_reports_tokens(monkeypatch):
     assert j["usage"] == {"in": 900, "out": 40, "cached": 0}
     c.post("/tag", json=body, headers=GOOD)  # an older client without tag_turns: tag every turn
     assert "tag_turns" not in seen["prompt"]
+
+
+def test_priority_is_kept_or_defaults_to_medium(monkeypatch):
+    stub(monkeypatch, [
+        {"tag": "payment_difficulty", "source": "transcript", "turn": 1, "evidence": "can't afford", "priority": "HIGH"},
+        {"tag": "medical_bills", "source": "transcript", "turn": 1, "evidence": "this bill", "priority": "urgent!"},
+        {"tag": "home_delivery", "source": "transcript", "turn": 1, "evidence": "pharmacy trips"},
+    ])
+    j = c.post("/tag", json=body, headers=GOOD).json()
+    assert [(i["tag"], i["priority"]) for i in j["items"]] == [
+        ("payment_difficulty", "high"), ("medical_bills", "medium"), ("home_delivery", "medium")]

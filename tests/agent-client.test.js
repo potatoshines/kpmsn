@@ -196,7 +196,7 @@ test("tagTurns: one call for several Member lines, tags placed on their own line
         ok: true,
         json: async () => ({
           items: [
-            { tag: "payment_difficulty", turn: 2, evidence: "x" },
+            { tag: "payment_difficulty", turn: 2, evidence: "x", priority: "high" },
             { tag: "transportation", turn: 4, evidence: "x" },
             { tag: "caregiver_burnout", turn: 5, evidence: "x" },
             { tag: "medical_bills", turn: 1, evidence: "x" }, // a context line: dropped
@@ -223,6 +223,10 @@ test("tagTurns: one call for several Member lines, tags placed on their own line
     ],
   );
   assert.equal(r.items[2].evidence, call[4][1]);
+  assert.deepEqual(
+    r.items.map((x) => x.priority),
+    ["high", "", ""],
+  );
   assert.deepEqual(a.tokens, { in: 950, out: 30, cached: 0, calls: 1 });
   assert.equal(a.batchLines, 1); // not set: one line per call
   assert.equal(createAgent({ cfg: { ...cfg, batchLines: 3 }, getCode: () => "c" }).batchLines, 3);

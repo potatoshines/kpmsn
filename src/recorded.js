@@ -122,6 +122,14 @@ export function validateRun(raw, memberId) {
   const missing = Object.keys(tags).filter((k) => tags[k] === null);
   if (missing.length)
     return bad(`Member line(s) ${missing.join(", ")} have no tag entry (use [] for none).`);
+  // Optional: { tag: "high" | "medium" | "low" }, the agent's urgency for each tag (newer runs only).
+  const priority = {};
+  if (raw.priority != null) {
+    if (typeof raw.priority !== "object" || Array.isArray(raw.priority))
+      return bad("priority must be an object of tag: high, medium or low.");
+    for (const [k, v] of Object.entries(raw.priority))
+      if (["high", "medium", "low"].includes(v) && normTag(k)) priority[normTag(k)] = v;
+  }
   if (raw.name != null && (typeof raw.name !== "string" || raw.name.length > MAX_NAME))
     return bad(`name must be text of at most ${MAX_NAME} characters.`);
   const when = new Date(raw.recordedAt);
@@ -136,12 +144,21 @@ export function validateRun(raw, memberId) {
       name: raw.name ? raw.name.trim() : "",
       transcript,
       tags,
+      priority,
     },
   };
 }
 
 // Builds a file from a finished live run. Refuses anything that is not a complete, clean agent run.
-export function buildRun({ member, name, transcript, tagsByTurn, model, recordedAt = new Date() }) {
+export function buildRun({
+  member,
+  name,
+  transcript,
+  tagsByTurn,
+  priority,
+  model,
+  recordedAt = new Date(),
+}) {
   const main = isMainName(name);
   const raw = {
     version: RUN_VERSION,
@@ -151,6 +168,7 @@ export function buildRun({ member, name, transcript, tagsByTurn, model, recorded
     model: model || "",
     transcript,
     tags: tagsByTurn,
+    ...(priority && Object.keys(priority).length ? { priority } : {}),
   };
   const v = validateRun(JSON.parse(JSON.stringify(raw)), member);
   return v.ok
@@ -218,4 +236,5 @@ export const runItems = (run, turn) =>
     source: "transcript",
     turn,
     evidence: run.transcript[turn - 1][1],
+    priority: run.priority?.[tag] || "",
   }));
