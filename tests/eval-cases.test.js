@@ -86,3 +86,17 @@ test("6b. a link that fails the link check is treated the same way", () => {
   assert.ok(!isFlagged(r));
   assert.ok(c.get("FIN-08").url, "other rows keep their links");
 });
+
+test("each member's sample .txt matches the built-in call in members.js", async () => {
+  const fs = await import("node:fs");
+  const { M } = await import("../src/data/members.js");
+  for (const m of M) {
+    const f = new URL(`./transcripts/${m.id}.txt`, import.meta.url);
+    const lines = fs
+      .readFileSync(f, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => /^(Rep|Member):\s*(.*)$/.exec(l).slice(1));
+    assert.deepEqual(lines, m.tr, `${m.id}.txt is out of date with members.js`);
+  }
+});

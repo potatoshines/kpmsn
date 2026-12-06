@@ -8,6 +8,20 @@ conflict") so anyone can replay it for free.
 
 `tests/eval-cases.test.js` also checks every case with the keyword rules on each `node --test` run.
 
+## Member's samples
+
+The default call for each member, shown as **Member's sample** in the Transcript list. The same calls
+are built into `src/data/members.js`; a test fails if the two ever differ, so change both.
+
+- `KP-100234.txt` · Maria Alvarez: a $412 bill she can't afford (Medical Financial Assistance), and
+  monthly trips across town to pick up her metformin (prescription home delivery).
+- `KP-100871.txt` · James Okafor: prescription refill and delivery, a ride to cardiology, an overdue
+  screening.
+- `KP-100552.txt` · Linda Chen: an overdue screening and help with groceries.
+
+To re-record one, load it in Live agent mode, play it to the end, and save with **Save as** left
+empty.
+
 ## Cases
 
 **Caregiver context** · `KP-100871--caregiver-context.txt` · James Okafor
