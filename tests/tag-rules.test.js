@@ -38,8 +38,7 @@ test("agent item shape matches the contract", () => {
 
 test("sample members get the expected resources", () => {
   const [maria, james, linda] = M;
-  assert.ok(ids(tagLine(maria.tr[1][1], 2)).includes("FIN-01"));
-  assert.ok(ids(tagLine(maria.tr[3][1], 4)).includes("SOC-03"));
+  assert.ok(ids(tagLine(maria.tr[3][1], 4)).includes("FIN-01"));
   assert.deepEqual(ids(tagProfile(maria)).sort(), ["EDU-03", "FIN-08", "WELL-08A"]);
   assert.deepEqual(ids(tagLine(james.tr[1][1], 2)), ["RX-03", "RX-05"]);
   assert.deepEqual(ids(tagLine(linda.tr[2][1], 3)), ["SOC-02"]);

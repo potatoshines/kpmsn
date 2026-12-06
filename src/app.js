@@ -622,7 +622,9 @@ $("#file").onchange = async (e) => {
   rst();
   // "KP-100871--profile-conflict.txt" -> Save as "Profile conflict"; warn if it names another member.
   const x = /^([A-Za-z0-9-]+?)--(.+)\.txt$/i.exec(f.name);
-  const nm = (x ? x[2] : f.name.replace(/\.txt$/i, "")).replace(/[-_]+/g, " ").trim();
+  // A file named only by the member ID ("KP-100234.txt") is the Member's sample: leave the name empty.
+  const base = f.name.replace(/\.txt$/i, ""),
+    nm = (x ? x[2] : /^KP-\d+$/i.test(base) ? "" : base).replace(/[-_]+/g, " ").trim();
   $("#asavename").value = nm ? nm[0].toUpperCase() + nm.slice(1) : "";
   updateSave();
   if (x && x[1].toUpperCase() !== m.id)

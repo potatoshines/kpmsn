@@ -30,11 +30,21 @@ export const M = [
     hist: ["2026-09-20 Billing question about lab charge", "2026-06-03 Address update"],
     tr: [
       ["Rep", "Thank you for calling Member Services. How can I help?"],
-      ["Member", "Hi, I got a medical bill and I can’t afford the full amount right now."],
-      ["Rep", "I’m sorry to hear that. Can you tell me more?"],
-      ["Member", "It’s $412 and I’m struggling with rent this month too."],
-      ["Member", "Is there a payment plan, monthly, so I can pay over time?"],
-      ["Rep", "Let me look into options for you."],
+      [
+        "Member",
+        "Hi. I just got back from picking up my metformin at the pharmacy, and there was a bill from Kaiser waiting in my mailbox.",
+      ],
+      ["Rep", "I’m sorry to hear that. What does the bill say?"],
+      [
+        "Member",
+        "It says I owe $412. I really can’t afford that right now, it’s way more than I expected.",
+      ],
+      ["Rep", "I understand. Is anything else making things hard right now?"],
+      [
+        "Member",
+        "Money’s just tight. Between that bill and driving across town to the pharmacy every month after work, it all adds up.",
+      ],
+      ["Rep", "Let me look into what’s available to help you."],
     ],
   },
   {

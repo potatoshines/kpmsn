@@ -1,0 +1,7 @@
+Rep: Thank you for calling Member Services. How can I help?
+Member: Hi. I just got back from picking up my metformin at the pharmacy, and there was a bill from Kaiser waiting in my mailbox.
+Rep: I’m sorry to hear that. What does the bill say?
+Member: It says I owe $412. I really can’t afford that right now, it’s way more than I expected.
+Rep: I understand. Is anything else making things hard right now?
+Member: Money’s just tight. Between that bill and driving across town to the pharmacy every month after work, it all adds up.
+Rep: Let me look into what’s available to help you.
