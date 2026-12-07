@@ -974,3 +974,9 @@ button.sm {
 .sug .stat:empty {
   display: none;
 }
+
+/* ---------- Footer link ---------- */
+footer a {
+  color: var(--lk);
+  font-weight: 600;
+}
