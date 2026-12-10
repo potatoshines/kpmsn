@@ -1,34 +1,71 @@
 import json, main
+import numpy as np
 from fastapi.testclient import TestClient
 
 c = TestClient(main.app)
 body = {"transcript": [{"turn": 1, "speaker": "member", "text": "I can't afford this bill"}], "profile": {}}
 GOOD = {"x-admin-code": "letmein"}
+# A stand-in embedder: counts a few words, so tests run offline. It tests the plumbing and the match
+# rule, not how good real semantic search is (that is what the evals are for).
+WORDS = ["bill", "pay", "food", "caregiver", "delivery", "electric", "plan"]
+def fake_embed(texts, task):
+    doc = task == "RETRIEVAL_DOCUMENT"  # separate baselines: a text with none of the words matches nothing
+    return [[t.lower().count(w) for w in WORDS] + ([0.05, 0] if doc else [0, 0.05]) for t in texts]
 
 
 def setup_function(_):
     main.ADMIN_CODE, main.DAILY_LIMIT = "letmein", 3
     main._used.update(day="", n=0)
     main._fails.clear()
+    main._catalog_vecs = None
+    main.MATCH_MIN, main.MATCH_MARGIN, main.MATCH_TOP = 0.5, 0.2, 3
 
 
 def stub(monkeypatch, items):
     monkeypatch.setattr(main, "call_model", lambda p: json.dumps({"items": items}))
+    monkeypatch.setattr(main, "embed", fake_embed)
 
 
-def test_filters_and_shapes(monkeypatch):
-    stub(monkeypatch, [{"tag": "Payment Difficulty", "source": "transcript", "turn": 1, "evidence": "can't afford"},
-                       {"tag": "NOT_A_TAG", "source": "transcript", "evidence": "x"},
-                       {"tag": "medical_bills", "source": "transcript", "evidence": ""}])
-    r = c.post("/tag", json=body, headers=GOOD)
-    assert r.status_code == 200
-    j = r.json()
-    assert [i["tag"] for i in j["items"]] == ["payment_difficulty"]
+def need(text, turn=1, evidence="x", score=5, **kw):
+    return {"need": text, "source": "transcript", "turn": turn, "evidence": evidence, "score": score, **kw}
+
+
+def test_a_need_becomes_the_tags_of_the_resources_it_matches(monkeypatch):
+    stub(monkeypatch, [need("help getting food for the family", score=8),
+                       need("", evidence="no need text: dropped"),
+                       need("help with food", evidence="")])  # no evidence: dropped
+    j = c.post("/tag", json=body, headers=GOOD).json()
+    assert {i["support"] for i in j["items"]} >= {"SOC-02"}
+    for i in j["items"]:
+        r = next(x for x in main.CATALOG if x["id"] == i["support"])
+        assert i["tag"] == r["tag"] and i["priority"] == "high" and i["need"] == "help getting food for the family"
+    assert len(j["needs"]) == 1 and len(j["needs"][0]["candidates"]) == 5
     assert j["remaining"] == 2 and j["limit"] == 3 and j["model"] == main.MODEL
+
+
+def test_no_match_above_the_cut_off_means_no_tags(monkeypatch):
+    stub(monkeypatch, [need("repair a wheelchair ramp")])  # shares no word with the stand-in
+    main.MATCH_MIN = 0.99
+    j = c.post("/tag", json=body, headers=GOOD).json()
+    assert j["items"] == [] and len(j["needs"]) == 1
+
+
+def test_pick_keeps_close_matches_above_the_cut_off():
+    main.MATCH_MIN, main.MATCH_MARGIN, main.MATCH_TOP = 0.6, 0.05, 2
+    assert main.pick([("A", 0.8), ("B", 0.77), ("C", 0.76)]) == [("A", 0.8), ("B", 0.77)]
+    assert main.pick([("A", 0.8), ("B", 0.7)]) == [("A", 0.8)]
+    assert main.pick([("A", 0.55)]) == []
+    assert main.pick([]) == []
 
 
 def test_model_failure_is_502(monkeypatch):
     monkeypatch.setattr(main, "call_model", lambda p: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert c.post("/tag", json=body, headers=GOOD).status_code == 502
+
+
+def test_embedding_failure_is_502(monkeypatch):
+    monkeypatch.setattr(main, "call_model", lambda p: json.dumps({"items": [need("food")]}))
+    monkeypatch.setattr(main, "embed", lambda t, k: (_ for _ in ()).throw(RuntimeError("boom")))
     assert c.post("/tag", json=body, headers=GOOD).status_code == 502
 
 
@@ -85,27 +122,66 @@ def test_tag_turns_only_tags_the_asked_lines_and_reports_tokens(monkeypatch):
     seen = {}
     def fake(p):
         seen["prompt"] = json.loads(p)
-        return json.dumps({"items": [
-            {"tag": "medical_bills", "source": "transcript", "turn": 1, "evidence": "this bill"},
-            {"tag": "payment_difficulty", "source": "transcript", "turn": 2, "evidence": "can't pay"},
-        ]}), {"in": 900, "out": 40, "cached": 0}
+        return json.dumps({"items": [need("help paying a bill", turn=1), need("help paying a bill", turn=2)]}), \
+            {"in": 900, "out": 40, "cached": 0}
     monkeypatch.setattr(main, "call_model", fake)
+    monkeypatch.setattr(main, "embed", fake_embed)
     two = {"transcript": body["transcript"] + [{"turn": 2, "speaker": "member", "text": "I can't pay"}],
            "tag_turns": [2], "profile": {}}
     j = c.post("/tag", json=two, headers=GOOD).json()
     assert seen["prompt"]["tag_turns"] == [2]
-    assert [i["tag"] for i in j["items"]] == ["payment_difficulty"]
+    assert {i["turn"] for i in j["items"]} == {2} and j["items"]
     assert j["usage"] == {"in": 900, "out": 40, "cached": 0}
     c.post("/tag", json=body, headers=GOOD)  # an older client without tag_turns: tag every turn
     assert "tag_turns" not in seen["prompt"]
 
 
-def test_priority_is_kept_or_defaults_to_medium(monkeypatch):
-    stub(monkeypatch, [
-        {"tag": "payment_difficulty", "source": "transcript", "turn": 1, "evidence": "can't afford", "priority": "HIGH"},
-        {"tag": "medical_bills", "source": "transcript", "turn": 1, "evidence": "this bill", "priority": "urgent!"},
-        {"tag": "home_delivery", "source": "transcript", "turn": 1, "evidence": "pharmacy trips"},
-    ])
+def test_score_sets_the_priority(monkeypatch):
+    stub(monkeypatch, [need("food", score=9), need("food", score=5), need("food", score=2), need("food", score=8.0),
+                       need("food", score=11), need("food", score="high"), need("food", score=None, priority="LOW")])
     j = c.post("/tag", json=body, headers=GOOD).json()
-    assert [(i["tag"], i["priority"]) for i in j["items"]] == [
-        ("payment_difficulty", "high"), ("medical_bills", "medium"), ("home_delivery", "medium")]
+    assert [(n["score"], n["priority"]) for n in j["needs"]] == [
+        (9, "high"), (5, "medium"), (2, "low"), (8, "high"), (None, "medium"), (None, "medium"), (None, "low")]
+
+
+def test_prompt_is_fixed_and_never_shows_the_catalog():
+    import csv, pathlib
+    rows = list(csv.DictReader(open(pathlib.Path(main.__file__).parent.parent / "src/data/kp_resource_opportunity_catalog.csv", encoding="utf-8-sig")))
+    for r in rows:
+        assert r["resource_name"].strip() not in main.SYSTEM
+        assert r["resource_id"].strip() not in main.SYSTEM
+    assert "payment_difficulty" not in main.SYSTEM
+    assert len(main.SYSTEM) < 3000, "the prompt must not grow with the catalog"
+
+
+def test_matching_never_uses_eligibility_or_links():
+    import csv, pathlib
+    rows = {r["resource_id"]: r for r in csv.DictReader(open(pathlib.Path(main.__file__).parent.parent / "src/data/kp_resource_opportunity_catalog.csv", encoding="utf-8-sig"))}
+    for r in main.CATALOG:
+        text = main.doc_text(r)
+        e = rows[r["id"]]["eligibility_description"].strip()
+        assert not e or e not in text
+        assert "http" not in text
+
+
+def test_catalog_vectors_file_is_used_only_for_this_catalog(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(main, "embed", lambda t, k: (calls.append(len(t)), fake_embed(t, k))[1])
+    monkeypatch.setattr(main, "VECTORS", tmp_path / "v.npz")
+    vecs = np.ones((len(main.CATALOG), len(WORDS) + 2), dtype=np.float32)
+    np.savez_compressed(main.VECTORS, key=main._catalog_key(), vectors=vecs)
+    main.catalog_vectors()
+    assert calls == []  # loaded, not embedded
+    main._catalog_vecs = None
+    np.savez_compressed(main.VECTORS, key="another catalog", vectors=vecs)
+    main.catalog_vectors()
+    assert calls == [len(main.CATALOG)]  # stale file: embedded again, in one go
+
+
+def test_every_resource_has_a_tag_only_it_has():
+    owners = {}
+    for r in main.CATALOG:
+        for t in r["tags"]:
+            owners.setdefault(t, set()).add(r["id"])
+    for r in main.CATALOG:
+        assert owners[r["tag"]] == {r["id"]}, r["id"]

@@ -28,7 +28,7 @@ A prototype dashboard for health-plan customer-service representatives. A rep lo
 
 - **Live agent** mode sends Member lines to the agent in batches of 3 (costs credits) and skips small talk like "Okay, thanks". **Recorded replay** stays free.
 - Load a `.txt` transcript, **Step**, **Reset**, and an agent-call meter.
-- **Priority:** the agent rates each need high, medium or low. Cards sort high first, and urgent ones show **High priority**. Saved runs keep the ratings; older runs replay unsorted.
+- **Priority:** the agent scores each need from 1 to 10 for urgency (8–10 high, 4–7 medium, 1–3 low). Cards sort by score, highest first, and show it: **High priority · 9/10** or **Priority 5/10**. Cards from the member profile have no score and sit after medium needs, before low ones. Saved runs keep the scores; runs saved before scores sort by their level (high, medium, low).
 - **Tags from this run** (small, under the transcript) lists the tags for each Member line.
 - **Save this run** turns a live run into a free replay for everyone (see below).
 - Eval cases can mark a real catalog link as broken for that case only (`src/data/fixtures.json`).
@@ -71,7 +71,7 @@ Replaying a saved run is free. Re-running it live costs credits, so do that only
 
 ## Evaluation cases
 
-Test transcripts and their pass/fail criteria are in [tests/transcripts/](tests/transcripts/README.md). `tests/eval-cases.test.js` checks them with the keyword rules on every test run.
+Test transcripts and their pass/fail criteria are in [tests/transcripts/](tests/transcripts/README.md), and the checks themselves in [tests/evals.js](tests/evals.js). `npm run evals` scores the saved agent runs for free; `npm run evals:live` re-tags every transcript with the agent, saves the runs and scores them in one go (add `-- --failed` to rerun only what fails). `tests/eval-cases.test.js` also checks the site's part of each case with the keyword rules on every test run.
 
 `npm run links:check` requests every catalog link and writes `src/data/link-status.json`. Failed links get the **Link unavailable** treatment. Commit the file.
 
@@ -95,6 +95,7 @@ src/recorded.js            Saved-run format, naming, validation, loading
 src/run-store.js           Writes saved runs straight into the project folder (Chrome/Edge)
 src/assistant.js           AI Assistant floating window (scripted replies)
 src/stats.js               Suggested/dismissed counters (demo numbers + this session)
+src/suggest.js             Tags to suggestion cards and priority order (shared with the evals)
 src/data/
   kp_resource_opportunity_catalog.csv   The resource catalog (source of truth)
   catalog.js               Loads the catalog, applies link status, matches tags
@@ -103,7 +104,7 @@ src/data/
   recorded/                Saved agent runs and index.json
   link-status.json         Link check results (not part of the catalog)
   fixtures.json            Per-eval-case overrides (e.g. an expired link for case 6)
-scripts/                   index-runs.mjs (saved-run list), check-links.mjs
+scripts/                   index-runs.mjs (saved-run list), check-links.mjs, evals.mjs (agent evals)
 agent/                     Tagging service (FastAPI on Cloud Run)
 tests/                     Node tests; transcripts/ holds the eval cases
 docs/ARCHITECTURE.md       Data flow and extension points
@@ -132,10 +133,12 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 - Make a code with `openssl rand -hex 24` (no commas). Change it later with `gcloud run services update tag-agent --region us-central1 --update-env-vars ADMIN_CODE=NEW_CODE`.
 - To use the agent from localhost, add `http://localhost:5173` to `ALLOWED_ORIGINS` (for a comma list: `'^@^ALLOWED_ORIGINS=a,b'`).
 - Check it: `curl <service URL>/health`.
+- Matching cut-offs (optional, defaults shown): `MATCH_MIN=0.62`, `MATCH_MARGIN=0.06`, `MATCH_TOP=3`, and `EMBED_MODEL=gemini-embedding-001`. `npm run evals -- --tune` suggests values from the last live eval run; change them with `gcloud run services update tag-agent --region us-central1 --update-env-vars MATCH_MIN=...` (no redeploy).
+- After a catalog change: `python3 agent/make_vocab.py`, then redeploy. With a large catalog, also run `python main.py embed` in `agent/` first.
 
 ## Cost and safety
 
-- Only live agent calls cost money, about $0.0006 per call (measured: ~1,300 tokens in, ~100 out). The public site never makes them. The admin meter shows the tokens each page used.
+- Only live agent calls cost money, about $0.0006 per call before the semantic-search change (measured: ~1,300 tokens in, ~100 out). The prompt is now fixed (it no longer lists tags), about 500 tokens, so calls should cost less; each also makes one small embedding request for its needs. The catalog is embedded once per instance start (or loaded from `catalog_vectors.npz`), so cost does not grow with the catalog. The public site never makes these calls. The admin meter shows the tokens each page used.
 - Live calls need the admin code, which the service checks on every request. It's not in this repo. With no `ADMIN_CODE` set, the service refuses everything.
 - Limits, strongest first:
   - Cloud Run max instances and your Google Cloud budget and quotas

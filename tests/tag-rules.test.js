@@ -55,3 +55,20 @@ test("recordContext reads the member record", () => {
   assert.equal(recordContext(["payment_difficulty"], M[0]), "On record: $412.60 due 2026-11-05");
   assert.equal(recordContext(["prescription_refills"], M[1]), "On record: Lisinopril 10 mg");
 });
+
+test("a resource the agent matches keeps its record-conflict check", async () => {
+  // The agent returns each matched resource as the one tag only it has (agent/vocabulary.json).
+  // If any of the resource's tags would raise a "Check the record" warning, that tag must too.
+  const { readFileSync } = await import("node:fs");
+  const { CONFLICTS } = await import("../src/data/tag-rules.js");
+  const rows = JSON.parse(
+    readFileSync(new URL("../agent/vocabulary.json", import.meta.url), "utf8"),
+  );
+  for (const r of rows)
+    for (const c of CONFLICTS)
+      if (r.tags.some((t) => c.re.test(t)))
+        assert.ok(
+          c.re.test(r.tag),
+          `${r.id}: its agent tag ${r.tag} skips a conflict rule (${c.re})`,
+        );
+});

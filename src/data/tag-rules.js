@@ -63,7 +63,7 @@ export function tagProfile(m) {
 // itself from the record; the agent does not need to return it.
 export function recordContext(tags, m) {
   const has = (re) => tags.some((t) => re.test(t));
-  if (has(/bill|payment|balance|installment|cost/))
+  if (has(/bill|payment|balance|installment|cost|financial/))
     return m.due ? `On record: $${m.due.toFixed(2)} due ${m.dd}` : "On record: no amount due";
   if (has(/prescription|refill|medication|pharmacy|delivery/)) return `On record: ${m.meds}`;
   if (has(/diabet/)) return `On record: ${m.cond}`;
@@ -75,7 +75,7 @@ export function recordContext(tags, m) {
 // anything. Each rule: transcript tags it applies to, a test on the record, and what to tell the rep.
 export const CONFLICTS = [
   {
-    re: /^(medical_bills|outstanding_balance|payment_difficulty|payment_plans|installment_payments|high_medical_costs)$/,
+    re: /^(medical_bills|outstanding_balance|payment_difficulty|payment_plans|installment_payments|high_medical_costs|financial_assistance)$/,
     when: (m) => !(m.due > 0),
     text: () =>
       "The member mentions a bill or balance, but the record shows no amount due. Confirm the bill (date, amount, provider) before offering billing help.",

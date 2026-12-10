@@ -1,12 +1,29 @@
-"""Tagging agent service: transcript + curated profile in, closed-vocabulary tags out.
-The model never sees the catalog and never decides eligibility; it only returns tags with evidence."""
-import hmac, json, logging, os, pathlib, re, time
+"""Tagging agent service: transcript in, needs and the resources that match them out.
+
+Two steps, so the cost of a call does not grow with the resource catalog:
+1. The model reads the call and describes each need in plain words (plus evidence and a 1-10 urgency).
+   Its prompt is fixed: it never sees the catalog, eligibility or links, and does not decide eligibility.
+2. Semantic search, not the model, matches each need to catalog resources: the need is embedded and
+   compared with the catalog's names and descriptions, embedded once per catalog version. Each match is
+   returned as the tag only that resource has, so the site's tag matching works unchanged."""
+import hashlib, hmac, json, logging, os, pathlib, re, sys, time
 from datetime import datetime, timezone
+import numpy as np
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-VOCAB = json.loads((pathlib.Path(__file__).parent / "vocabulary.json").read_text())
+HERE = pathlib.Path(__file__).parent
+CATALOG = json.loads((HERE / "vocabulary.json").read_text())  # [{id, name, description, tags, tag}]
+VOCAB = sorted({t for r in CATALOG for t in r["tags"]})
+# Matching: a need's nearest resources are kept when they are at least MATCH_MIN similar, within
+# MATCH_MARGIN of the best one, and at most MATCH_TOP of them. Tune with `npm run evals -- --tune`.
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "gemini-embedding-001")
+EMBED_DIM = 768
+MATCH_MIN = float(os.environ.get("MATCH_MIN", "0.62"))
+MATCH_MARGIN = float(os.environ.get("MATCH_MARGIN", "0.06"))
+MATCH_TOP = int(os.environ.get("MATCH_TOP", "3"))
+VECTORS = HERE / "catalog_vectors.npz"  # optional, written by `python main.py embed` for large catalogs
 MODEL = os.environ.get("MODEL", "gemini-3.5-flash-lite")  # the deployed service sets this too; check IDs in the console model list
 # Access control. /tag costs money, so it is closed unless ADMIN_CODE is set (fail closed) and every call
 # must present it. The public website never calls this service; only the team's admin panel does.
@@ -17,32 +34,53 @@ ORIGINS = [o for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o]
 MAX_TURNS, MAX_CHARS = 60, 600
 PRIORITIES = ("high", "medium", "low")
 
-SYSTEM = f"""You tag a health-plan member's call so a separate program can look up support resources.
-Return tags ONLY from this list: {", ".join(VOCAB)}.
-Rules:
-- source "transcript": only when the MEMBER says or clearly implies the need. Representative lines are never evidence.
-- A recurring hassle the member describes in getting care or medicine (for example regular trips across town to the pharmacy, or missing work to reach appointments) clearly implies the matching access need, even if they do not ask for help.
-- source "profile": only when the profile data directly shows it.
-- Every item needs an evidence quote of 8 words or fewer (member's words or the profile field). No evidence, no tag.
-- If the input has "tag_turns", tag only those turns. Other turns are context for meaning: never tag them.
-- Set each item's "turn" to the turn its evidence comes from.
-- Set each item's "priority": "high" if it is urgent or the member is at risk soon (a shutoff notice, running out of medicine, a bill they cannot pay), "medium" for a real need with no deadline, "low" for a convenience.
-- Do not tag a need the member says is already met or is not a problem (for example "I already have a ride to my appointments" or "cost isn't an issue for us").
-- Do not guess eligibility. Do not infer conditions the data does not state. Return [] if nothing applies.
-- If the member's need is not covered by any tag in the list, return no tag for it. Never substitute a loosely related or general tag (such as community_resource_navigation) for a specific need the list does not cover."""
+def _score(v) -> int | None:
+    """The model's 1-10 urgency score, or None when it is missing or not a whole number in range."""
+    if isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return int(f) if f.is_integer() and 1 <= f <= 10 else None
+
+def _priority(score: int | None, label) -> str:
+    """high 8-10, medium 4-7, low 1-3. Without a score, the model's own label if valid, else medium."""
+    if score is not None:
+        return "high" if score >= 8 else "medium" if score >= 4 else "low"
+    p = str(label or "").strip().lower()
+    return p if p in PRIORITIES else "medium"
+
+SYSTEM = f"""You read a health-plan member's call and work out what the member needs help with, so a separate program can look up support resources.
+
+How to read the call:
+- First understand the member's situation from the whole conversation, then decide what they need. Tag needs, not words: a word that also names a service counts only if the member actually has that need.
+- A need is a current, unresolved problem the member faces, for themselves or for someone in their care. Something already handled, not a problem, in the past, or belonging to someone outside their care is not a need.
+- A need can be stated or clearly implied by what the member describes, even when they do not ask for help. Tag what would help with the problem as the member describes it.
+- Only the MEMBER's words are evidence. Representative lines are context, never evidence.
+- If you cannot understand what the member is saying, tag nothing.
+
+Output:
+- One item per distinct need. "need": the help that would address it, in plain, general words (what kind of support, for whom, for what problem), without names or personal details. It is used to search a support catalog, so describe the help, not the member's exact words.
+- source "transcript" for the member's words; source "profile" only when the profile data directly shows it.
+- "evidence": a quote of 8 words or fewer (member's words or the profile field). No evidence, no item.
+- If the input has "tag_turns", report needs only from those turns. Other turns are context for meaning: never report them.
+- "turn": the turn the evidence comes from.
+- "score": a whole number from 1 to 10 for urgency: how soon and how badly the member is harmed if nothing is done. 8-10 harm is near or already happening, 4-7 a real need with no deadline, 1-3 a convenience or something the member says can wait. Score the needs in a call relative to each other.
+- Do not guess eligibility. Do not infer facts the call or profile does not state. Return [] if there is no need."""
 
 SCHEMA = {
     "type": "object",
     "properties": {"items": {"type": "array", "items": {
         "type": "object",
         "properties": {
-            "tag": {"type": "string"},  # a 143-value enum is rejected by the API; VOCAB is enforced below
+            "need": {"type": "string"},  # the help needed, in plain words: the search query
             "source": {"type": "string", "enum": ["transcript", "profile"]},
             "turn": {"type": "integer"},
             "evidence": {"type": "string"},
-            "priority": {"type": "string", "enum": ["high", "medium", "low"]},
+            "score": {"type": "integer"},  # 1-10 urgency; the server derives "priority" from it
         },
-        "required": ["tag", "source", "turn", "evidence", "priority"]}}},
+        "required": ["need", "source", "turn", "evidence", "score"]}}},
     "required": ["items"],
 }
 
@@ -72,12 +110,9 @@ def _usage(r) -> dict:
 
 def call_model(prompt: str) -> str | tuple[str, dict]:
     """The only function that talks to Google. Tests replace it. Returns (text, token usage)."""
-    global _client, _think_ok
-    from google import genai
+    global _think_ok
     from google.genai import types
     from google.genai.errors import ClientError
-    if _client is None:
-        _client = genai.Client(enterprise=True)  # reads project/location from env vars
     order = [_think_ok] if _think_ok is not None else range(len(_THINK))
     last = None
     for i in order:
@@ -86,7 +121,7 @@ def call_model(prompt: str) -> str | tuple[str, dict]:
         if _THINK[i]:
             kw["thinking_config"] = types.ThinkingConfig(**_THINK[i])
         try:
-            r = _client.models.generate_content(model=MODEL, contents=prompt,
+            r = _genai().models.generate_content(model=MODEL, contents=prompt,
                                                 config=types.GenerateContentConfig(**kw))
         except ClientError as e:
             if e.code != 400:
@@ -99,6 +134,71 @@ def call_model(prompt: str) -> str | tuple[str, dict]:
             logging.warning("using thinking option %s", _THINK[i])
         return r.text, _usage(r)
     raise last
+
+def _genai():
+    global _client
+    from google import genai
+    if _client is None:
+        _client = genai.Client(enterprise=True)  # reads project/location from env vars
+    return _client
+
+def embed(texts: list[str], task: str) -> list[list[float]]:
+    """The only function that embeds text. Tests replace it. task: RETRIEVAL_QUERY or RETRIEVAL_DOCUMENT."""
+    from google.genai import types
+    from google.genai.errors import ClientError
+    cfg = types.EmbedContentConfig(task_type=task, output_dimensionality=EMBED_DIM)
+    out = []
+    for k in range(0, len(texts), 100):
+        part = texts[k:k + 100]
+        try:
+            r = _genai().models.embed_content(model=EMBED_MODEL, contents=part, config=cfg)
+        except ClientError as e:  # some models take one text per request
+            if e.code != 400 or len(part) == 1:
+                raise
+            r = None
+        if r is not None and len(r.embeddings) == len(part):
+            out += [e.values for e in r.embeddings]
+        else:
+            out += [_genai().models.embed_content(model=EMBED_MODEL, contents=t, config=cfg).embeddings[0].values
+                    for t in part]
+    return out
+
+def doc_text(r: dict) -> str:
+    """What a resource is matched on: name, description and the needs its tags name. Never eligibility."""
+    return f"{r['name']}. {r.get('description', '')} Helps with: {', '.join(t.replace('_', ' ') for t in r['tags'])}."
+
+def _unit(m) -> np.ndarray:
+    m = np.asarray(m, dtype=np.float32)
+    return m / np.maximum(np.linalg.norm(m, axis=-1, keepdims=True), 1e-9)
+
+def _catalog_key() -> str:
+    return hashlib.sha256(json.dumps([EMBED_MODEL, EMBED_DIM, [doc_text(r) for r in CATALOG]]).encode()).hexdigest()
+
+_catalog_vecs = None
+def catalog_vectors() -> np.ndarray:
+    """The catalog's embeddings: from catalog_vectors.npz when it matches this catalog, else embedded
+    once per instance (one batch of requests on the first call after a cold start)."""
+    global _catalog_vecs
+    if _catalog_vecs is None:
+        vecs = None
+        if VECTORS.exists():
+            saved = np.load(VECTORS)
+            if str(saved["key"]) == _catalog_key():
+                vecs = saved["vectors"]
+            else:
+                logging.warning("catalog_vectors.npz is for another catalog version; embedding again")
+        if vecs is None:
+            vecs = embed([doc_text(r) for r in CATALOG], "RETRIEVAL_DOCUMENT")
+        _catalog_vecs = _unit(vecs)
+    return _catalog_vecs
+
+def pick(ranked: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """From (id, similarity) pairs, best first: the matches to suggest (see MATCH_* above).
+    scripts/evals.mjs repeats this rule for --tune; keep the two the same."""
+    if not ranked or ranked[0][1] < MATCH_MIN:
+        return []
+    best = ranked[0][1]
+    return [(i, s) for i, s in ranked if s >= MATCH_MIN and s >= best - MATCH_MARGIN][:MATCH_TOP]
 
 # In-memory counters: best effort. They reset when the instance restarts (it scales to zero when idle),
 # so they are a second layer. The first layer is the admin code; the hard limits are the Cloud Run
@@ -139,7 +239,7 @@ def auth(request: Request, x_admin_code: str = Header(default="")):
     return {"ok": True, "remaining": _remaining(), "limit": DAILY_LIMIT, "model": MODEL}
 
 @app.get("/health")
-def healthz(): return {"ok": True, "tags": len(VOCAB)}
+def healthz(): return {"ok": True, "resources": len(CATALOG), "tags": len(VOCAB)}
 
 @app.post("/tag")
 def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
@@ -154,17 +254,33 @@ def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
         out = call_model(json.dumps(body))
         text, usage = out if isinstance(out, tuple) else (out, None)
         data = json.loads(text)
+        want, needs = set(req.tag_turns), []
+        for i in data.get("items", []):
+            need, ev = str(i.get("need", "")).strip(), str(i.get("evidence", "")).strip()
+            if want and i.get("source") == "transcript" and i.get("turn") not in want:
+                logging.warning("dropped a need for context turn %r", i.get("turn"))
+            elif need and ev:
+                sc = _score(i.get("score"))
+                needs.append({"need": need, "source": i.get("source", "transcript"), "turn": i.get("turn"),
+                              "evidence": ev, "score": sc, "priority": _priority(sc, i.get("priority"))})
+        if needs:
+            sims = _unit(embed([n["need"] for n in needs], "RETRIEVAL_QUERY")) @ catalog_vectors().T
     except Exception as e:  # never leak model errors to the browser
-        logging.exception("model call failed")
+        logging.exception("model or embedding call failed")
         raise HTTPException(502, "tagging failed") from e
-    ok, items, want = set(VOCAB), [], set(req.tag_turns)
-    for i in data.get("items", []):
-        t = re.sub(r"[\s-]+", "_", str(i.get("tag", "")).strip().lower())
-        if want and i.get("source") == "transcript" and i.get("turn") not in want:
-            logging.warning("dropped tag %r for context turn %r", i.get("tag"), i.get("turn"))
-        elif t in ok and i.get("evidence"):
-            p = str(i.get("priority", "")).strip().lower()
-            items.append({**i, "tag": t, "priority": p if p in PRIORITIES else "medium"})
-        else:
-            logging.warning("dropped tag %r", i.get("tag"))
-    return {"items": items, "remaining": _remaining(), "limit": DAILY_LIMIT, "model": MODEL, "usage": usage}
+    items = []
+    for n, row in zip(needs, sims if needs else []):
+        order = np.argsort(-row)
+        ranked = [(CATALOG[k]["id"], round(float(row[k]), 4)) for k in order[:5]]
+        n["candidates"] = ranked  # the nearest resources and their similarity, for tuning
+        for rid, sim in pick(ranked):
+            r = next(x for x in CATALOG if x["id"] == rid)
+            items.append({**{k: v for k, v in n.items() if k != "candidates"}, "support": rid, "tag": r["tag"], "sim": sim})
+    return {"items": items, "needs": needs, "remaining": _remaining(), "limit": DAILY_LIMIT, "model": MODEL,
+            "usage": usage}
+
+if __name__ == "__main__" and sys.argv[1:] == ["embed"]:
+    # For a large catalog: embed it once before deploying, so instances load it instead of embedding.
+    np.savez_compressed(VECTORS, key=_catalog_key(), vectors=np.asarray(
+        embed([doc_text(r) for r in CATALOG], "RETRIEVAL_DOCUMENT"), dtype=np.float32))
+    print(f"{len(CATALOG)} resources -> {VECTORS}")

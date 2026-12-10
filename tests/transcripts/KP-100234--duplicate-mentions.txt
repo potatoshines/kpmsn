@@ -1,0 +1,10 @@
+Rep: Thank you for calling Member Services. How can I help?
+Member: I'm calling about the $412 bill. I can't pay it right now.
+Rep: Okay, I can see that balance on your account.
+Member: Yeah, that bill. Is there any way to split it into monthly payments?
+Rep: Let me look into that.
+Member: Sorry, I keep coming back to it, but that bill is the main thing. I just can't afford it this month.
+Rep: Understood. Is anything else going on?
+Member: Groceries are hard too. We're low on food most weeks.
+Member: Food is honestly the other big one. I've gone to a food pantry twice this month.
+Rep: Let me pull this together for you.
