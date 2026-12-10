@@ -1,11 +1,15 @@
 """Tagging agent service: transcript in, needs and the resources that match them out.
 
-Two steps, so the cost of a call does not grow with the resource catalog:
+Three steps, so the cost of a call does not grow with the resource catalog:
 1. The model reads the call and describes each need in plain words (plus evidence and a 1-10 urgency).
    Its prompt is fixed: it never sees the catalog, eligibility or links, and does not decide eligibility.
-2. Semantic search, not the model, matches each need to catalog resources: the need is embedded and
-   compared with the catalog's names and descriptions, embedded once per catalog version. Each match is
-   returned as the tag only that resource has, so the site's tag matching works unchanged."""
+2. Semantic search narrows the catalog to each need's few nearest resources: the need is embedded and
+   compared with the catalog's names and descriptions, embedded once per catalog version.
+3. A short check call shows the model only those few candidates (name and description) and asks which
+   directly help with the need. Similarity knows two texts are about the same topic, not whether one
+   helps with the other ("financial assistance" for an electric bill vs. for medical bills); the check
+   does. It never grows with the catalog, and when no candidate is near enough it is skipped.
+Each match is returned as the tag only that resource has, so the site's tag matching works unchanged."""
 import hashlib, hmac, json, logging, os, pathlib, re, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -17,14 +21,19 @@ from pydantic import BaseModel, Field
 HERE = pathlib.Path(__file__).parent
 CATALOG = json.loads((HERE / "vocabulary.json").read_text())  # [{id, name, description, tags, tag}]
 VOCAB = sorted({t for r in CATALOG for t in r["tags"]})
-# Matching: a need's nearest resources are kept when they are at least MATCH_MIN similar, within
-# MATCH_MARGIN of the best one, and at most MATCH_TOP of them. Tune with `npm run evals -- --tune`.
+# Matching: the check call (CHECK=1, the default) sees a need's CHECK_OPTIONS nearest resources that are
+# at least MATCH_FLOOR similar. With CHECK=0, or when the check call fails, resources are kept when at
+# least MATCH_MIN similar, within MATCH_MARGIN of the best, at most MATCH_TOP. Tune with
+# `npm run evals -- --tune`.
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "gemini-embedding-001")
 EMBED_DIM = 768
 EMBED_LOCATION = os.environ.get("EMBED_LOCATION") or os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
 MATCH_MIN = float(os.environ.get("MATCH_MIN", "0.62"))
 MATCH_MARGIN = float(os.environ.get("MATCH_MARGIN", "0.06"))
 MATCH_TOP = int(os.environ.get("MATCH_TOP", "3"))
+CHECK = os.environ.get("CHECK", "1") != "0"
+MATCH_FLOOR = float(os.environ.get("MATCH_FLOOR", "0.58"))
+CHECK_OPTIONS = int(os.environ.get("CHECK_OPTIONS", "4"))
 VECTORS = HERE / "catalog_vectors.npz"  # optional, written by `python main.py embed` for large catalogs
 MODEL = os.environ.get("MODEL", "gemini-3.5-flash-lite")  # the deployed service sets this too; check IDs in the console model list
 # Access control. /tag costs money, so it is closed unless ADMIN_CODE is set (fail closed) and every call
@@ -71,6 +80,20 @@ Output:
 - "score": a whole number from 1 to 10 for urgency: how soon and how badly the member is harmed if nothing is done. 8-10 harm is near or already happening, 4-7 a real need with no deadline, 1-3 a convenience or something the member says can wait. Score the needs in a call relative to each other.
 - Do not guess eligibility. Do not infer facts the call or profile does not state. Return [] if there is no need."""
 
+CHECK_SYSTEM = """You check which supports would help a health-plan member with needs found on their call.
+For each need you get what the member said, a plain description of the need, and a few candidate supports.
+Choose a support only if what it offers directly addresses that need. A support meant for a different kind of problem, cost or person, or one that is only loosely related or general, does not. Several may apply; none may apply.
+Return every need's "n" with the ids you chose ([] for none)."""
+
+CHECK_SCHEMA = {
+    "type": "object",
+    "properties": {"choices": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"n": {"type": "integer"}, "ids": {"type": "array", "items": {"type": "string"}}},
+        "required": ["n", "ids"]}}},
+    "required": ["choices"],
+}
+
 SCHEMA = {
     "type": "object",
     "properties": {"items": {"type": "array", "items": {
@@ -110,16 +133,17 @@ def _usage(r) -> dict:
     return {"in": n("prompt_token_count"), "out": n("candidates_token_count") + n("thoughts_token_count"),
             "cached": n("cached_content_token_count")}
 
-def call_model(prompt: str) -> str | tuple[str, dict]:
-    """The only function that talks to Google. Tests replace it. Returns (text, token usage)."""
+def call_model(prompt: str, system: str | None = None, schema: dict | None = None) -> str | tuple[str, dict]:
+    """The only function that talks to the model. Tests replace it. Returns (text, token usage).
+    Without system/schema it is the reading step; the check step passes its own."""
     global _think_ok
     from google.genai import types
     from google.genai.errors import ClientError
     order = [_think_ok] if _think_ok is not None else range(len(_THINK))
     last = None
     for i in order:
-        kw = dict(system_instruction=SYSTEM, temperature=0, response_mime_type="application/json",
-                  response_json_schema=SCHEMA, max_output_tokens=1500)
+        kw = dict(system_instruction=system or SYSTEM, temperature=0, response_mime_type="application/json",
+                  response_json_schema=schema or SCHEMA, max_output_tokens=1500)
         if _THINK[i]:
             kw["thinking_config"] = types.ThinkingConfig(**_THINK[i])
         try:
@@ -222,6 +246,32 @@ def pick(ranked: list[tuple[str, float]]) -> list[tuple[str, float]]:
     best = ranked[0][1]
     return [(i, s) for i, s in ranked if s >= MATCH_MIN and s >= best - MATCH_MARGIN][:MATCH_TOP]
 
+BY_ID = {r["id"]: r for r in CATALOG}
+
+def check(needs: list[dict]) -> tuple[dict[int, list[str]], dict | None]:
+    """The check step: for each need with candidate "options", the ids the model says directly help.
+    Returns ({need index: ids}, token usage). Ids not among that need's options are ignored."""
+    ask = [{"n": k, "member_said": n["evidence"], "need": n["need"],
+            "supports": [{"id": i, "about": f"{BY_ID[i]['name']}: {BY_ID[i].get('description', '')}"}
+                         for i, _ in n["options"]]}
+           for k, n in enumerate(needs) if n["options"]]
+    out = call_model(json.dumps({"needs": ask}), CHECK_SYSTEM, CHECK_SCHEMA)
+    text, usage = out if isinstance(out, tuple) else (out, None)
+    allowed = {a["n"]: {s["id"] for s in a["supports"]} for a in ask}
+    chosen = {}
+    for c in json.loads(text)["choices"]:
+        k = c.get("n")
+        if k in allowed:
+            chosen[k] = [i for i in dict.fromkeys(str(x).strip().upper() for x in c.get("ids", [])) if i in allowed[k]]
+    if set(chosen) != set(allowed):
+        raise ValueError(f"the check answered for needs {sorted(chosen)}, not {sorted(allowed)}")
+    return chosen, usage
+
+def _add_usage(a: dict | None, b: dict | None) -> dict | None:
+    if not a or not b:
+        return a or b
+    return {k: a.get(k, 0) + b.get(k, 0) for k in set(a) | set(b)}
+
 # In-memory counters: best effort. They reset when the instance restarts (it scales to zero when idle),
 # so they are a second layer. The first layer is the admin code; the hard limits are the Cloud Run
 # max-instances setting and the Google Cloud budget and quotas.
@@ -290,14 +340,26 @@ def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
     except Exception as e:  # never leak model errors to the browser
         logging.exception("model or embedding call failed")
         raise HTTPException(502, "tagging failed") from e
-    items = []
     for n, row in zip(needs, sims if needs else []):
         order = np.argsort(-row)
-        ranked = [(CATALOG[k]["id"], round(float(row[k]), 4)) for k in order[:5]]
-        n["candidates"] = ranked  # the nearest resources and their similarity, for tuning
-        for rid, sim in pick(ranked):
-            r = next(x for x in CATALOG if x["id"] == rid)
-            items.append({**{k: v for k, v in n.items() if k != "candidates"}, "support": rid, "tag": r["tag"], "sim": sim})
+        n["candidates"] = [(CATALOG[k]["id"], round(float(row[k]), 4)) for k in order[:5]]  # for tuning
+        n["options"] = [(i, sim) for i, sim in n["candidates"][:CHECK_OPTIONS] if sim >= MATCH_FLOOR]
+    chosen = None
+    if CHECK and any(n["options"] for n in needs):
+        try:
+            chosen, u = check(needs)
+            usage = _add_usage(usage, u)
+        except Exception:  # the check is a refinement: without it, the similarity cut-offs decide
+            logging.exception("check call failed; using similarity cut-offs")
+    items = []
+    for k, n in enumerate(needs):
+        sim = dict(n["candidates"])
+        keep = [(i, sim[i]) for i in chosen.get(k, [])] if chosen is not None else pick(n["candidates"])
+        n["chosen"] = [i for i, _ in keep]
+        del n["options"]
+        for rid, s_ in keep:
+            items.append({**{x: v for x, v in n.items() if x not in ("candidates", "chosen")},
+                          "support": rid, "tag": BY_ID[rid]["tag"], "sim": s_})
     return {"items": items, "needs": needs, "remaining": _remaining(), "limit": DAILY_LIMIT, "model": MODEL,
             "usage": usage}
 

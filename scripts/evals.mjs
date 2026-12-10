@@ -42,7 +42,9 @@ const LIVE = flag("--live"),
   TUNE = flag("--tune");
 const NEEDS_FILE = "agent/out/eval-needs.json";
 // The service's defaults (agent/main.py); --tune reports how they do next to the best found.
-const DEFAULT_MATCH = { min: 0.62, margin: 0.06, top: 3 };
+const DEFAULT_MATCH = { min: 0.62, margin: 0.06, top: 3 },
+  DEFAULT_FLOOR = 0.58,
+  CHECK_OPTIONS = 4;
 const only = ((args.includes("--only") && args[args.indexOf("--only") + 1]) || "")
   .split(",")
   .map((s) => s.trim().toUpperCase())
@@ -367,14 +369,16 @@ async function main() {
     if (r.why) console.log(`${" ".repeat(14)}  ${r.why}`);
     for (const f of r.fail || []) console.log(`${" ".repeat(14)}  ✗ ${f}`);
     for (const w of r.warn || []) console.log(`${" ".repeat(14)}  ! ${w}`);
-    // For a failing live eval: what the agent understood, and the nearest resources it was matched to.
+    // For a failing live eval: what the agent understood, its nearest resources, and (✓) which of them
+    // the check step kept. A right resource missing from the list is a search problem; listed but
+    // not kept, a check problem.
     if (r.status === "FAIL")
       for (const nd of r.needs || [])
         console.log(
           `${" ".repeat(14)}  · line ${nd.turn} [${nd.score ?? "?"}] "${nd.need}" → ` +
             (nd.candidates || [])
-              .slice(0, 3)
-              .map(([id, sim]) => `${id} ${sim.toFixed(2)}`)
+              .slice(0, 4)
+              .map(([id, sim]) => `${id} ${sim.toFixed(2)}${nd.chosen?.includes(id) ? " ✓" : ""}`)
               .join(", "),
         );
   }
@@ -412,13 +416,14 @@ const ownTag = Object.fromEntries(
   (readJson("agent/vocabulary.json") || []).map((r) => [r.id, r.tag]),
 );
 // A run rebuilt from the agent's needs under other cut-offs, as the service would have returned it.
-function runFromNeeds(ev, transcript, needs, cfg) {
+// `choose(need)` gives the resource ids kept for a need.
+function runFromNeeds(ev, transcript, needs, choose) {
   const tagsByTurn = {},
     priority = {},
     score = {};
   transcript.forEach(([who], k) => who === "Member" && (tagsByTurn[k + 1] = []));
   for (const nd of needs)
-    for (const [id] of pick(nd.candidates || [], cfg)) {
+    for (const id of choose(nd)) {
       const tag = ownTag[id];
       if (!tag || !tagsByTurn[nd.turn]) continue;
       if (!tagsByTurn[nd.turn].includes(tag)) tagsByTurn[nd.turn].push(tag);
@@ -453,12 +458,21 @@ async function tune(list) {
   }
   if (!cases.length)
     exit(`No live results in ${NEEDS_FILE} yet. Run: npm run evals:live -- --no-save`);
+  // With the check step on, the live run recorded what it kept (`chosen`); the one cut-off left is the
+  // floor deciding which candidates reach the check. Raising it is simulated by dropping the kept
+  // resources below it. Lowering it below the floor used live would show the check new candidates,
+  // which needs a live run.
+  const checked = cases.some((c) => c.needs.some((nd) => Array.isArray(nd.chosen)));
+  if (checked) return tuneFloor(cases);
   const tryCfg = (cfg) => {
     let pass = 0,
       fails = 0;
     const failing = [];
     for (const c of cases) {
-      const r = score(c.ev, runFromNeeds(c.ev, c.transcript, c.needs, cfg), c.member, c.sent);
+      const run = runFromNeeds(c.ev, c.transcript, c.needs, (nd) =>
+        pick(nd.candidates || [], cfg).map(([id]) => id),
+      );
+      const r = score(c.ev, run, c.member, c.sent);
       if (r.fail.length) failing.push(c.ev.id);
       else pass++;
       fails += r.fail.length;
@@ -501,6 +515,54 @@ async function tune(list) {
   console.log(
     "\nThe cut-offs only choose among the resources the agent's need descriptions found. An eval that\n" +
       "fails under every cut-off needs a better description of the need (the prompt), not a cut-off.",
+  );
+}
+
+function tuneFloor(cases) {
+  const tryFloor = (floor) => {
+    let pass = 0,
+      fails = 0;
+    const failing = [];
+    for (const c of cases) {
+      const run = runFromNeeds(c.ev, c.transcript, c.needs, (nd) => {
+        const near = new Set(
+          (nd.candidates || [])
+            .slice(0, CHECK_OPTIONS)
+            .filter(([, sim]) => sim >= floor)
+            .map(([id]) => id),
+        );
+        return (nd.chosen || []).filter((id) => near.has(id));
+      });
+      const r = score(c.ev, run, c.member, c.sent);
+      if (r.fail.length) failing.push(c.ev.id);
+      else pass++;
+      fails += r.fail.length;
+    }
+    return { floor, pass, fails, failing };
+  };
+  const results = [];
+  for (let f = DEFAULT_FLOOR; f <= 0.8001; f += 0.01) results.push(tryFloor(+f.toFixed(2)));
+  const best = [...results].sort((a, b) => b.pass - a.pass || a.fails - b.fails)[0],
+    same = results
+      .filter((r) => r.pass === best.pass && r.fails === best.fails)
+      .map((r) => r.floor),
+    show = (r) =>
+      `MATCH_FLOOR=${r.floor}: ${r.pass}/${cases.length} pass` +
+      (r.failing.length ? ` (failing: ${r.failing.join(", ")})` : "");
+  console.log(`From ${NEEDS_FILE} (${cases.length} evals with live results, check step on):\n`);
+  console.log("Current:      " + show(results[0]));
+  console.log("Best found:   " + show(best));
+  console.log(
+    `              MATCH_FLOOR from ${same[0]} to ${same[same.length - 1]} does as well.`,
+  );
+  if (best.pass > results[0].pass || best.fails < results[0].fails)
+    console.log(
+      `\nTo use it (no redeploy needed):\n  gcloud run services update tag-agent --region us-central1 ` +
+        `--update-env-vars MATCH_FLOOR=${best.floor}\nThen record the runs: npm run evals:live`,
+    );
+  console.log(
+    "\nAn eval that fails at every floor is the check's judgment or the need description, not a cut-off.\n" +
+      `Floors below ${DEFAULT_FLOOR} show the check new candidates, so they need a live run to test.`,
   );
 }
 

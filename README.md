@@ -133,7 +133,7 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 - Make a code with `openssl rand -hex 24` (no commas). Change it later with `gcloud run services update tag-agent --region us-central1 --update-env-vars ADMIN_CODE=NEW_CODE`.
 - To use the agent from localhost, add `http://localhost:5173` to `ALLOWED_ORIGINS` (for a comma list: `'^@^ALLOWED_ORIGINS=a,b'`).
 - Check it: `curl <service URL>/health`.
-- Matching cut-offs (optional, defaults shown): `MATCH_MIN=0.62`, `MATCH_MARGIN=0.06`, `MATCH_TOP=3`, and `EMBED_MODEL=gemini-embedding-001`. `npm run evals -- --tune` suggests values from the last live eval run; change them with `gcloud run services update tag-agent --region us-central1 --update-env-vars MATCH_MIN=...` (no redeploy).
+- Matching (optional, defaults shown): `MATCH_FLOOR=0.58` decides which nearest resources (up to `CHECK_OPTIONS=4`) reach the check step, which keeps only those that directly help. `CHECK=0` turns the check off and uses `MATCH_MIN=0.62`, `MATCH_MARGIN=0.06`, `MATCH_TOP=3` instead (also the fallback if a check call fails). `EMBED_MODEL=gemini-embedding-001`, `EMBED_LOCATION` (defaults to `GOOGLE_CLOUD_LOCATION`). `npm run evals -- --tune` suggests values from the last live eval run; change them with `gcloud run services update tag-agent --region us-central1 --update-env-vars MATCH_FLOOR=...` (no redeploy).
 - After a catalog change: `python3 agent/make_vocab.py`, then redeploy. With a large catalog, also run `python main.py embed` in `agent/` first.
 
 ## Cost and safety

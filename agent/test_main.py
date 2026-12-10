@@ -19,11 +19,25 @@ def setup_function(_):
     main._fails.clear()
     main._catalog_vecs = None
     main.MATCH_MIN, main.MATCH_MARGIN, main.MATCH_TOP = 0.5, 0.2, 3
+    main.CHECK, main.MATCH_FLOOR, main.CHECK_OPTIONS = True, 0.3, 4
 
 
-def stub(monkeypatch, items):
-    monkeypatch.setattr(main, "call_model", lambda p: json.dumps({"items": items}))
+def stub(monkeypatch, items, choose=None):
+    """The reading step returns `items`. The check step keeps what `choose(need, option ids)` returns
+    (by default every option); a check that raises makes the service fall back to the cut-offs."""
+    calls = {"read": 0, "check": 0}
+    def fake(p, system=None, schema=None):
+        if system == main.CHECK_SYSTEM:
+            calls["check"] += 1
+            asked = json.loads(p)["needs"]
+            pick_ = choose or (lambda need, ids: ids)
+            return json.dumps({"choices": [{"n": a["n"], "ids": pick_(a["need"], [x["id"] for x in a["supports"]])}
+                                           for a in asked]})
+        calls["read"] += 1
+        return json.dumps({"items": items})
+    monkeypatch.setattr(main, "call_model", fake)
     monkeypatch.setattr(main, "embed", fake_embed)
+    return calls
 
 
 def need(text, turn=1, evidence="x", score=5, **kw):
@@ -43,11 +57,66 @@ def test_a_need_becomes_the_tags_of_the_resources_it_matches(monkeypatch):
     assert j["remaining"] == 2 and j["limit"] == 3 and j["model"] == main.MODEL
 
 
-def test_no_match_above_the_cut_off_means_no_tags(monkeypatch):
-    stub(monkeypatch, [need("repair a wheelchair ramp")])  # shares no word with the stand-in
-    main.MATCH_MIN = 0.99
+def test_nothing_near_enough_means_no_tags_and_no_check_call(monkeypatch):
+    calls = stub(monkeypatch, [need("repair a wheelchair ramp")])  # shares no word with the stand-in
     j = c.post("/tag", json=body, headers=GOOD).json()
-    assert j["items"] == [] and len(j["needs"]) == 1
+    assert j["items"] == [] and len(j["needs"]) == 1 and j["needs"][0]["chosen"] == []
+    assert calls == {"read": 1, "check": 0}
+
+
+def test_the_check_keeps_only_what_directly_helps(monkeypatch):
+    # The stand-in search finds both billing resources for a bill; the check keeps only payment plans,
+    # and an id that was not among the options is ignored.
+    calls = stub(monkeypatch, [need("a plan to pay a medical bill monthly")],
+                 choose=lambda need, ids: [i for i in ids if i == "FIN-08"] + ["SOC-99", "FIN-01x"])
+    j = c.post("/tag", json=body, headers=GOOD).json()
+    assert [i["support"] for i in j["items"]] == ["FIN-08"] and j["needs"][0]["chosen"] == ["FIN-08"]
+    assert calls == {"read": 1, "check": 1}
+
+
+def test_the_check_can_choose_nothing(monkeypatch):
+    stub(monkeypatch, [need("help paying an electric bill")], choose=lambda need, ids: [])
+    j = c.post("/tag", json=body, headers=GOOD).json()
+    assert j["items"] == [] and len(j["needs"][0]["candidates"]) == 5
+
+
+def test_a_failed_check_falls_back_to_the_cut_offs(monkeypatch):
+    def broken(need, ids):
+        raise RuntimeError("check down")
+    stub(monkeypatch, [need("help getting food for the family")], choose=broken)
+    j = c.post("/tag", json=body, headers=GOOD).json()
+    assert "SOC-02" in [i["support"] for i in j["items"]]  # the cut-offs still match food help
+
+
+def test_check_off_uses_the_cut_offs(monkeypatch):
+    calls = stub(monkeypatch, [need("help getting food for the family")], choose=lambda need, ids: [])
+    main.CHECK = False
+    j = c.post("/tag", json=body, headers=GOOD).json()
+    assert "SOC-02" in [i["support"] for i in j["items"]] and calls["check"] == 0
+
+
+def test_check_tokens_are_added_to_the_usage(monkeypatch):
+    def fake(p, system=None, schema=None):
+        if system == main.CHECK_SYSTEM:
+            ask = json.loads(p)["needs"]
+            return json.dumps({"choices": [{"n": a["n"], "ids": []} for a in ask]}), {"in": 300, "out": 10, "cached": 0}
+        return json.dumps({"items": [need("help paying a bill")]}), {"in": 900, "out": 40, "cached": 0}
+    monkeypatch.setattr(main, "call_model", fake)
+    monkeypatch.setattr(main, "embed", fake_embed)
+    assert c.post("/tag", json=body, headers=GOOD).json()["usage"] == {"in": 1200, "out": 50, "cached": 0}
+
+
+def test_the_check_never_sees_eligibility_or_links(monkeypatch):
+    seen = []
+    def fake(p, system=None, schema=None):
+        if system == main.CHECK_SYSTEM:
+            seen.append(p)
+            return json.dumps({"choices": [{"n": a["n"], "ids": []} for a in json.loads(p)["needs"]]})
+        return json.dumps({"items": [need("help paying a medical bill")]})
+    monkeypatch.setattr(main, "call_model", fake)
+    monkeypatch.setattr(main, "embed", fake_embed)
+    c.post("/tag", json=body, headers=GOOD)
+    assert seen and "http" not in seen[0] and "Application required" not in seen[0]
 
 
 def test_pick_keeps_close_matches_above_the_cut_off():
@@ -59,12 +128,12 @@ def test_pick_keeps_close_matches_above_the_cut_off():
 
 
 def test_model_failure_is_502(monkeypatch):
-    monkeypatch.setattr(main, "call_model", lambda p: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(main, "call_model", lambda p, *a: (_ for _ in ()).throw(RuntimeError("boom")))
     assert c.post("/tag", json=body, headers=GOOD).status_code == 502
 
 
 def test_embedding_failure_is_502(monkeypatch):
-    monkeypatch.setattr(main, "call_model", lambda p: json.dumps({"items": [need("food")]}))
+    monkeypatch.setattr(main, "call_model", lambda p, *a: json.dumps({"items": [need("food")]}))
     monkeypatch.setattr(main, "embed", lambda t, k: (_ for _ in ()).throw(RuntimeError("boom")))
     assert c.post("/tag", json=body, headers=GOOD).status_code == 502
 
@@ -81,7 +150,7 @@ def test_closed_without_a_code_and_when_unconfigured(monkeypatch):
 
 def test_wrong_code_never_spends_a_call(monkeypatch):
     calls = []
-    monkeypatch.setattr(main, "call_model", lambda p: (calls.append(1), '{"items": []}')[1])
+    monkeypatch.setattr(main, "call_model", lambda p, *a: (calls.append(1), '{"items": []}')[1])
     c.post("/tag", json=body, headers={"x-admin-code": "bad"})
     assert calls == [] and main._used["n"] == 0
 
@@ -120,8 +189,11 @@ def test_input_limits(monkeypatch):
 
 def test_tag_turns_only_tags_the_asked_lines_and_reports_tokens(monkeypatch):
     seen = {}
-    def fake(p):
-        seen["prompt"] = json.loads(p)
+    def fake(p, system=None, schema=None):
+        if system != main.CHECK_SYSTEM:
+            seen["prompt"] = json.loads(p)
+        if system == main.CHECK_SYSTEM:
+            return json.dumps({"choices": [{"n": a["n"], "ids": [x["id"] for x in a["supports"]]} for a in json.loads(p)["needs"]]})
         return json.dumps({"items": [need("help paying a bill", turn=1), need("help paying a bill", turn=2)]}), \
             {"in": 900, "out": 40, "cached": 0}
     monkeypatch.setattr(main, "call_model", fake)
