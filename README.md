@@ -8,7 +8,7 @@ Industry Partner: Kaiser Permanente
 
 A prototype dashboard for health-plan customer-service representatives. A rep looks up a member, follows the call transcript, reviews suggested resources, and sends the member a one-way follow-up with only the items they approve.
 
-> **Prototype.** All members, records and transcripts are fictional. Call analysis uses an AI tagging agent (Gemini on Cloud Run). The public site only replays saved agent runs, so it costs nothing; live agent calls need an admin code. Not affiliated with or connected to Kaiser Permanente.
+> **Prototype.** All members, records and transcripts are fictional. Call analysis uses an AI agent on Cloud Run: Gemini describes each need, and semantic search plus a short check match it to the resource catalog. The public site only replays saved agent runs, so it costs nothing; live agent calls need an admin code. Not affiliated with or connected to Kaiser Permanente.
 
 ## What it does
 
@@ -105,14 +105,14 @@ src/data/
   link-status.json         Link check results (not part of the catalog)
   fixtures.json            Per-eval-case overrides (e.g. an expired link for case 6)
 scripts/                   index-runs.mjs (saved-run list), check-links.mjs, evals.mjs (agent evals)
-agent/                     Tagging service (FastAPI on Cloud Run)
+agent/                     Agent service (FastAPI on Cloud Run): needs, semantic search, check
 tests/                     Node tests; transcripts/ holds the eval cases
 docs/ARCHITECTURE.md       Data flow and extension points
 ```
 
 ## Changing things
 
-- **Resources:** edit the catalog CSV. Columns: `resource_id`, `resource_name`, `description`, `matching_tags`, `eligibility_description`, `resource_url`, `region`, plus `times_suggested` and `times_dismissed` (made-up demo usage numbers). A row without a name can't be shared. A row with a missing or bad link can, without the link. If you change tags, run `python3 agent/make_vocab.py` and redeploy the agent.
+- **Resources:** edit the catalog CSV. Columns: `resource_id`, `resource_name`, `description`, `matching_tags`, `eligibility_description`, `resource_url`, `region`, plus `times_suggested` and `times_dismissed` (made-up demo usage numbers). A row without a name can't be shared. A row with a missing or bad link can, without the link. After any catalog change (names, descriptions or tags), run `python3 agent/make_vocab.py` and redeploy the agent. Every resource needs one tag no other row has; the script stops with an error if one doesn't.
 - **Members:** add to `M` in `src/data/members.js` (`tr` transcript, `cg` care gaps, `sn` social needs) and a one-line scenario in `SC`.
 - **Record conflicts:** add a rule to `CONFLICTS` in `src/data/tag-rules.js`.
 - **Assistant replies:** `reply()` in `src/assistant.js` is still scripted.
@@ -138,7 +138,7 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 
 ## Cost and safety
 
-- Only live agent calls cost money, about $0.0006 per call before the semantic-search change (measured: ~1,300 tokens in, ~100 out). The prompt is now fixed (it no longer lists tags), about 500 tokens, so calls should cost less; each also makes one small embedding request for its needs. The catalog is embedded once per instance start (or loaded from `catalog_vectors.npz`), so cost does not grow with the catalog. The public site never makes these calls. The admin meter shows the tokens each page used.
+- Only live agent calls cost money: about $0.0007 per call (measured over the 25 calls of an eval run: ~1,300 tokens in, ~120 out, including the check step and a tiny embedding request). The public site never makes them. The admin meter shows the tokens each page used.
 - Live calls need the admin code, which the service checks on every request. It's not in this repo. With no `ADMIN_CODE` set, the service refuses everything.
 - Limits, strongest first:
   - Cloud Run max instances and your Google Cloud budget and quotas
@@ -148,31 +148,39 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 
   Budget alerts only send email; they don't stop spending.
 
-- Before any text leaves the browser, the member's name, ID, phone, date of birth and address are removed. Only Member lines are sent; profile data never is.
+- Before any text leaves the browser, the member's name, ID, phone, date of birth and address are removed, including as people say them ("April 12, 1978", "22 Elm Street"), plus any phone number or email. Only Member lines are sent; profile data never is.
 - **Fictional data only.** Real member data would need private endpoints, real authentication and a compliance review.
 
 ### Cost at scale
 
 The agent runs on **Gemini 3.5 Flash-Lite** ($0.30 in / $2.50 out per 1M tokens), set by `MODEL` on the Cloud Run service.
 
-**Measured** on the full-length test call (`tests/transcripts/KP-100234--full-length-call.txt`: 10 minutes, 60 lines, 34 from the member): **10 agent calls, 13,444 tokens in, 470 out, about $0.005.** About 1,100 tokens of each call are the fixed instructions and tag list. At Kaiser's reported **~12 million calls a year**, assuming a 10-minute average call:
+Each agent call makes two short model requests: one reads the new Member lines and describes the needs (a fixed prompt of about 500 tokens, which no longer lists the catalog's tags), and one checks each need's few nearest resources. A tiny embedding request finds those resources. None of this grows with the catalog: 35 resources or 5,000 cost the same per call.
 
-| Setup                                                                              | Agent calls | Per 10-min call | Per year (12M calls) |
-| ---------------------------------------------------------------------------------- | ----------- | --------------- | -------------------- |
-| One agent call per Member line (the original design, estimated)                    | ~34         | ~$0.018         | ~$216K               |
-| **Now:** batches of 3, small talk skipped, tags only for new lines (measured)      | 10          | **~$0.005**     | **~$62K**            |
-| Same, on Gemini 3.1 Flash-Lite ($0.25 / $1.50, estimated)                          | 10          | ~$0.004         | ~$49K                |
-| One agent call after the call ends, batch pricing (no live suggestions, estimated) | 1           | ~$0.001         | ~$12K                |
+The full-length test call (`tests/transcripts/KP-100234--full-length-call.txt`: 10 minutes, 60 lines, 34 from the member) makes 10 agent calls. At Kaiser's reported **~12 million calls a year**, assuming a 10-minute average call:
 
-That is about 33,000 calls and 330,000 agent requests a day (≈4 per second on average, more at peak), well within what Cloud Run handles; Google's request quotas would need raising.
+| Setup                                                                                | Agent calls | Per 10-min call | Per year (12M calls) |
+| ------------------------------------------------------------------------------------ | ----------- | --------------- | -------------------- |
+| One agent call per Member line (the original design, estimated)                      | ~34         | ~$0.018         | ~$216K               |
+| Tag list in the prompt, batches of 3 (previous design, measured: 13,444 in, 470 out) | 10          | ~$0.005         | ~$62K                |
+| **Now:** needs, semantic search and check, batches of 3 (estimated from eval runs)   | 10          | **~$0.007**     | **~$84K**            |
+| Same, on Gemini 3.1 Flash-Lite ($0.25 / $1.50, estimated)                            | 10          | ~$0.005         | ~$61K                |
+| One agent call after the call ends, batch pricing (no live suggestions, estimated)   | 1           | ~$0.001         | ~$12K                |
 
-The fixed instructions are most of each call, so the number of calls drives cost: raise `batchLines` in `src/config.js` for fewer, later suggestions. Gemini's discounted caching needs a prompt of about 4,096 tokens, so it doesn't apply at this size. Speech-to-text, compliance and integration are not included and would likely cost more than the tagging.
+The current design costs more per call than the previous one, mostly in output tokens (the need descriptions and the check), which cost about 8× input. In exchange, the agent reads needs from context instead of matching words to tag names (all 14 evals pass), and cost no longer grows with the catalog.
+
+That is about 33,000 calls and 330,000 agent calls a day (each up to three requests: read, embed, check) (≈4 per second on average, more at peak), well within what Cloud Run handles; Google's request quotas would need raising.
+
+The number of calls drives cost: raise `batchLines` in `src/config.js` for fewer, later suggestions. Gemini's discounted caching needs a prompt of about 4,096 tokens, so it doesn't apply at this size. Speech-to-text, compliance and integration are not included and would likely cost more than the tagging.
 
 ## Known limitations
 
 - The admin console only hides controls in the page; the real gate is the server checking the code.
 - Record conflicts catch the member contradicting the record, not the member denying something on it (for example, "we're fine on food now").
 - Members have no region, so the catalog's region is shown but not used for matching.
+- An unreadable call shows the same "No approved resource matches this call" note as a real no-match; the representative is not told the transcript could not be understood.
+- A partial date of birth ("born in 1978") is not redacted; removing every year would also remove dates the agent needs.
+- Live agent results vary slightly from run to run (for example, extra stress-support cards next to caregiver support), so eval results can differ between runs.
 - `app.js` is one large module, and `theme.css` overrides `base.css`; both are due for a split or merge.
 - No automated browser tests; tests cover the catalog, cards, tag rules, saved runs and eval cases.
 
