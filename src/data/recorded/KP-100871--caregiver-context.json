@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100871",
   "name": "Caregiver context",
-  "recordedAt": "2026-12-01T15:15:17.570Z",
+  "recordedAt": "2026-12-10T22:46:34.012Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -53,20 +53,19 @@
   "tags": {
     "2": [],
     "4": [
-      "caregiver_support",
-      "family_caregiving"
-    ],
-    "5": [
-      "home_delivery"
-    ],
-    "7": [
-      "caregiver_burnout"
-    ],
-    "8": [
       "caregiver_support"
     ],
+    "5": [],
+    "7": [],
+    "8": [],
     "10": [
       "caregiver_support"
     ]
+  },
+  "priority": {
+    "caregiver_support": "high"
+  },
+  "score": {
+    "caregiver_support": 8
   }
 }

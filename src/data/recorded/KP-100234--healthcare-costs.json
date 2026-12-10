@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "member": "KP-100234",
+  "name": "Healthcare costs",
+  "recordedAt": "2026-12-10T22:45:08.630Z",
+  "model": "gemini-3.5-flash-lite",
+  "transcript": [
+    [
+      "Rep",
+      "Thank you for calling Member Services. How can I help?"
+    ],
+    [
+      "Member",
+      "I got a bill from my specialist visit, and with the lab copays on top of it I just can't keep up."
+    ],
+    [
+      "Rep",
+      "I'm sorry to hear that. Is there anything else adding to it?"
+    ],
+    [
+      "Member",
+      "My metformin costs more than it used to, and some months I skip doses so the pills last longer."
+    ],
+    [
+      "Rep",
+      "Thank you for telling me. Let me look at what might help with the costs."
+    ]
+  ],
+  "tags": {
+    "2": [
+      "financial_assistance",
+      "payment_plans"
+    ],
+    "4": [
+      "financial_assistance"
+    ]
+  },
+  "priority": {
+    "financial_assistance": "high",
+    "payment_plans": "medium"
+  },
+  "score": {
+    "financial_assistance": 9,
+    "payment_plans": 6
+  }
+}

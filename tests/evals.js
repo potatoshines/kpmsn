@@ -72,7 +72,7 @@ export const EVALS = [
     title: "Unreadable transcript",
     expected: "Abstain",
     file: "KP-100871--unreadable",
-    name: "Unreadable transcript",
+    name: "Unreadable",
     noCards: true,
   },
   {

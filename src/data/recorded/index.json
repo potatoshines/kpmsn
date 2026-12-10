@@ -7,6 +7,10 @@
         "name": "Member’s sample"
       },
       {
+        "file": "KP-100234--duplicate-mentions.json",
+        "name": "Duplicate mentions"
+      },
+      {
         "file": "KP-100234--expired-link.json",
         "name": "Expired link"
       },
@@ -15,8 +19,20 @@
         "name": "Full length call"
       },
       {
+        "file": "KP-100234--healthcare-costs.json",
+        "name": "Healthcare costs"
+      },
+      {
         "file": "KP-100234--multiple-concerns.json",
         "name": "Multiple concerns"
+      },
+      {
+        "file": "KP-100234--priority-order.json",
+        "name": "Priority order"
+      },
+      {
+        "file": "KP-100234--privacy.json",
+        "name": "Privacy"
       }
     ],
     "KP-100552": [
@@ -41,6 +57,10 @@
       {
         "file": "KP-100871--profile-conflict.json",
         "name": "Profile conflict"
+      },
+      {
+        "file": "KP-100871--unreadable.json",
+        "name": "Unreadable"
       }
     ]
   }

@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Multiple concerns",
-  "recordedAt": "2026-12-01T17:19:05.521Z",
+  "recordedAt": "2026-12-10T22:45:31.015Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -32,15 +32,23 @@
   ],
   "tags": {
     "2": [
-      "medical_bills",
-      "installment_payments",
       "payment_plans"
     ],
     "4": [
-      "food_insecurity"
+      "food_assistance"
     ],
     "5": [
-      "childcare_access"
+      "childcare_assistance"
     ]
+  },
+  "priority": {
+    "payment_plans": "medium",
+    "food_assistance": "high",
+    "childcare_assistance": "high"
+  },
+  "score": {
+    "payment_plans": 5,
+    "food_assistance": 9,
+    "childcare_assistance": 8
   }
 }

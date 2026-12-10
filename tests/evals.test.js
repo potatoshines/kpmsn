@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { EVALS } from "./evals.js";
 import { M } from "../src/data/members.js";
 import { buildCatalog } from "../src/data/catalog.js";
+import { fileFor } from "../src/recorded.js";
 
 const catalog = buildCatalog(
   readFileSync(new URL("../src/data/kp_resource_opportunity_catalog.csv", import.meta.url), "utf8"),
@@ -38,6 +39,12 @@ test("every eval names a transcript, a known member and real catalog resources",
       !!ev.name,
       ev.file.includes("--"),
       `${ev.id}: a variant needs a name, a sample none`,
+    );
+    // A run is saved under a file named from its name (src/recorded.js): it must be the transcript's.
+    assert.equal(
+      fileFor(ev.file.split("--")[0], ev.name),
+      `${ev.file}.json`,
+      `${ev.id}: name saves elsewhere`,
     );
     for (const id of ids(ev)) assert.ok(catalog.get(id), `${ev.id}: ${id} is not in the catalog`);
   }

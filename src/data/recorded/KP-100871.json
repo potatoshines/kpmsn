@@ -1,7 +1,7 @@
 {
   "version": 1,
   "member": "KP-100871",
-  "recordedAt": "2026-11-18T18:30:26.528Z",
+  "recordedAt": "2026-12-10T22:47:39.406Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -27,10 +27,15 @@
   ],
   "tags": {
     "2": [
-      "prescription_refills",
-      "home_delivery"
+      "prescription_delivery"
     ],
     "3": [],
     "5": []
+  },
+  "priority": {
+    "prescription_delivery": "medium"
+  },
+  "score": {
+    "prescription_delivery": 5
   }
 }

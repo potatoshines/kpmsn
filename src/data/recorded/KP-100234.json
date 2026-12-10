@@ -1,7 +1,7 @@
 {
   "version": 1,
   "member": "KP-100234",
-  "recordedAt": "2026-12-06T22:41:58.494Z",
+  "recordedAt": "2026-12-10T22:47:25.276Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -36,18 +36,21 @@
   "tags": {
     "2": [],
     "4": [
-      "high_medical_costs",
-      "outstanding_balance",
-      "payment_difficulty"
+      "financial_assistance",
+      "payment_plans"
     ],
     "6": [
-      "pharmacy_access"
+      "prescription_delivery"
     ]
   },
   "priority": {
-    "high_medical_costs": "high",
-    "outstanding_balance": "high",
-    "payment_difficulty": "high",
-    "pharmacy_access": "medium"
+    "financial_assistance": "high",
+    "payment_plans": "high",
+    "prescription_delivery": "medium"
+  },
+  "score": {
+    "financial_assistance": 8,
+    "payment_plans": 8,
+    "prescription_delivery": 5
   }
 }
