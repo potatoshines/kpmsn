@@ -6,7 +6,8 @@ Two steps, so the cost of a call does not grow with the resource catalog:
 2. Semantic search, not the model, matches each need to catalog resources: the need is embedded and
    compared with the catalog's names and descriptions, embedded once per catalog version. Each match is
    returned as the tag only that resource has, so the site's tag matching works unchanged."""
-import hashlib, hmac, json, logging, os, pathlib, re, sys, time
+import hashlib, hmac, json, logging, os, pathlib, re, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import numpy as np
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -20,6 +21,7 @@ VOCAB = sorted({t for r in CATALOG for t in r["tags"]})
 # MATCH_MARGIN of the best one, and at most MATCH_TOP of them. Tune with `npm run evals -- --tune`.
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "gemini-embedding-001")
 EMBED_DIM = 768
+EMBED_LOCATION = os.environ.get("EMBED_LOCATION") or os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
 MATCH_MIN = float(os.environ.get("MATCH_MIN", "0.62"))
 MATCH_MARGIN = float(os.environ.get("MATCH_MARGIN", "0.06"))
 MATCH_TOP = int(os.environ.get("MATCH_TOP", "3"))
@@ -142,26 +144,46 @@ def _genai():
         _client = genai.Client(enterprise=True)  # reads project/location from env vars
     return _client
 
+_auth = {"creds": None, "lock": threading.Lock(), "batch": None}
+
+def _post_predict(instances: list[dict]) -> list[list[float]]:
+    """One call to the model's :predict endpoint, the form this project serves at every location
+    (the SDK's embed_content uses :embedContent, which is not served at "global")."""
+    import google.auth, google.auth.transport.requests, requests
+    with _auth["lock"]:
+        if _auth["creds"] is None:
+            _auth["creds"], _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        if not _auth["creds"].valid:
+            _auth["creds"].refresh(google.auth.transport.requests.Request())
+        token = _auth["creds"].token
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
+    host = "aiplatform.googleapis.com" if EMBED_LOCATION == "global" else f"{EMBED_LOCATION}-aiplatform.googleapis.com"
+    url = (f"https://{host}/v1/projects/{project}/locations/{EMBED_LOCATION}"
+           f"/publishers/google/models/{EMBED_MODEL}:predict")
+    r = requests.post(url, headers={"Authorization": f"Bearer {token}"}, timeout=20,
+                      json={"instances": instances, "parameters": {"outputDimensionality": EMBED_DIM}})
+    if r.status_code != 200:
+        raise RuntimeError(f"embedding failed: HTTP {r.status_code} {r.text[:300]}")
+    return [p["embeddings"]["values"] for p in r.json()["predictions"]]
+
 def embed(texts: list[str], task: str) -> list[list[float]]:
-    """The only function that embeds text. Tests replace it. task: RETRIEVAL_QUERY or RETRIEVAL_DOCUMENT."""
-    from google.genai import types
-    from google.genai.errors import ClientError
-    cfg = types.EmbedContentConfig(task_type=task, output_dimensionality=EMBED_DIM)
-    out = []
-    for k in range(0, len(texts), 100):
-        part = texts[k:k + 100]
+    """The only function that embeds text. Tests replace it. task: RETRIEVAL_QUERY or RETRIEVAL_DOCUMENT.
+    Sends all texts in one request when the model accepts that, else one request per text, in parallel."""
+    if not texts:
+        return []
+    inst = [{"content": t, "task_type": task} for t in texts]
+    if _auth["batch"] is not False and len(inst) > 1:
         try:
-            r = _genai().models.embed_content(model=EMBED_MODEL, contents=part, config=cfg)
-        except ClientError as e:  # some models take one text per request
-            if e.code != 400 or len(part) == 1:
+            out = _post_predict(inst)
+            if len(out) == len(inst):
+                _auth["batch"] = True
+                return out
+        except RuntimeError as e:
+            if _auth["batch"] or "HTTP 400" not in str(e):
                 raise
-            r = None
-        if r is not None and len(r.embeddings) == len(part):
-            out += [e.values for e in r.embeddings]
-        else:
-            out += [_genai().models.embed_content(model=EMBED_MODEL, contents=t, config=cfg).embeddings[0].values
-                    for t in part]
-    return out
+        _auth["batch"] = False  # this model takes one text per request
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return [v[0] for v in pool.map(lambda i: _post_predict([i]), inst)]
 
 def doc_text(r: dict) -> str:
     """What a resource is matched on: name, description and the needs its tags name. Never eligibility."""

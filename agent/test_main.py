@@ -185,3 +185,27 @@ def test_every_resource_has_a_tag_only_it_has():
             owners.setdefault(t, set()).add(r["id"])
     for r in main.CATALOG:
         assert owners[r["tag"]] == {r["id"]}, r["id"]
+
+
+def test_embed_batches_or_falls_back_to_one_text_per_request(monkeypatch):
+    sent = []
+    def one_at_a_time(instances):
+        sent.append(len(instances))
+        if len(instances) > 1:
+            raise RuntimeError("embedding failed: HTTP 400 only one instance allowed")
+        return [[float(len(instances[0]["content"]))]]
+    monkeypatch.setattr(main, "_post_predict", one_at_a_time)
+    main._auth["batch"] = None
+    assert main.embed(["a", "bb", "ccc"], "RETRIEVAL_QUERY") == [[1.0], [2.0], [3.0]]
+    assert sent[0] == 3 and sorted(sent[1:]) == [1, 1, 1] and main._auth["batch"] is False
+    sent.clear()
+    main.embed(["a", "bb"], "RETRIEVAL_QUERY")
+    assert sent == [1, 1]  # remembered: no batch attempt again
+    monkeypatch.setattr(main, "_post_predict", lambda i: (_ for _ in ()).throw(RuntimeError("embedding failed: HTTP 404")))
+    main._auth["batch"] = None
+    try:
+        main.embed(["a", "b"], "RETRIEVAL_QUERY")
+        assert False, "a 404 must not be hidden"
+    except RuntimeError as e:
+        assert "404" in str(e)
+    main._auth["batch"] = None
