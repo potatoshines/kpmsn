@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Full length call",
-  "recordedAt": "2026-12-02T01:39:24.064Z",
+  "recordedAt": "2026-12-10T22:47:18.225Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -250,32 +250,37 @@
     "2": [],
     "4": [],
     "5": [],
-    "7": [],
+    "7": [
+      "diabetes_support",
+      "diabetes_education"
+    ],
     "9": [],
-    "10": [],
+    "10": [
+      "diabetes_education"
+    ],
     "12": [],
     "13": [],
     "15": [],
-    "17": [],
-    "18": [
-      "utility_bills"
+    "17": [
+      "utility_assistance"
     ],
+    "18": [],
     "20": [
-      "electricity_assistance"
+      "utility_assistance"
     ],
     "22": [],
     "24": [],
     "26": [],
     "28": [
-      "sleep_support",
-      "everyday_stress"
+      "calm_app",
+      "mindfulness"
     ],
     "29": [],
-    "31": [
-      "everyday_stress"
-    ],
+    "31": [],
     "32": [
-      "calm_app"
+      "stress_management",
+      "calm_app",
+      "mindfulness"
     ],
     "34": [],
     "36": [],
@@ -283,18 +288,35 @@
     "40": [],
     "41": [],
     "43": [],
-    "45": [
-      "diabetes_support_group"
+    "45": [],
+    "46": [
+      "diabetes_support",
+      "diabetes_education"
     ],
-    "46": [],
     "48": [],
     "50": [],
     "52": [
-      "electricity_assistance"
+      "utility_assistance"
     ],
     "54": [],
     "56": [],
     "58": [],
     "60": []
+  },
+  "priority": {
+    "diabetes_support": "medium",
+    "diabetes_education": "medium",
+    "utility_assistance": "high",
+    "calm_app": "medium",
+    "mindfulness": "medium",
+    "stress_management": "medium"
+  },
+  "score": {
+    "diabetes_support": 7,
+    "diabetes_education": 7,
+    "utility_assistance": 9,
+    "calm_app": 7,
+    "mindfulness": 7,
+    "stress_management": 5
   }
 }

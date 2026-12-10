@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "member": "KP-100234",
+  "name": "Privacy",
+  "recordedAt": "2026-12-10T22:47:22.167Z",
+  "model": "gemini-3.5-flash-lite",
+  "transcript": [
+    [
+      "Rep",
+      "Thank you for calling Member Services. Can I have your name and member ID?"
+    ],
+    [
+      "Member",
+      "Sure, it's Maria Alvarez, member ID KP-100234."
+    ],
+    [
+      "Rep",
+      "Thank you. And your date of birth and a good phone number?"
+    ],
+    [
+      "Member",
+      "April 12, 1978. My cell is 555-010-2231, and my email is maria.alvarez@example.com."
+    ],
+    [
+      "Rep",
+      "Thank you, you're verified. What can I help with today?"
+    ],
+    [
+      "Member",
+      "We live at 22 Elm Street in Pasadena, and we're two months behind on rent. The landlord says we have until the end of the month."
+    ],
+    [
+      "Rep",
+      "I'm sorry to hear that. Let me look into what's available."
+    ]
+  ],
+  "tags": {
+    "2": [],
+    "4": [],
+    "6": [
+      "housing_assistance",
+      "community_resource_navigation"
+    ]
+  },
+  "priority": {
+    "housing_assistance": "high",
+    "community_resource_navigation": "high"
+  },
+  "score": {
+    "housing_assistance": 9,
+    "community_resource_navigation": 9
+  }
+}

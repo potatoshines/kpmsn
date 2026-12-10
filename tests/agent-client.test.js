@@ -196,8 +196,8 @@ test("tagTurns: one call for several Member lines, tags placed on their own line
         ok: true,
         json: async () => ({
           items: [
-            { tag: "payment_difficulty", turn: 2, evidence: "x", priority: "high" },
-            { tag: "transportation", turn: 4, evidence: "x" },
+            { tag: "payment_difficulty", turn: 2, evidence: "x", priority: "high", score: 9 },
+            { tag: "transportation", turn: 4, evidence: "x", score: 11 }, // out of range: no score
             { tag: "caregiver_burnout", turn: 5, evidence: "x" },
             { tag: "medical_bills", turn: 1, evidence: "x" }, // a context line: dropped
             { tag: "food_insecurity", evidence: "x" }, // no turn with several lines: dropped
@@ -226,6 +226,10 @@ test("tagTurns: one call for several Member lines, tags placed on their own line
   assert.deepEqual(
     r.items.map((x) => x.priority),
     ["high", "", ""],
+  );
+  assert.deepEqual(
+    r.items.map((x) => x.score),
+    [9, null, null],
   );
   assert.deepEqual(a.tokens, { in: 950, out: 30, cached: 0, calls: 1 });
   assert.equal(a.batchLines, 1); // not set: one line per call
@@ -257,4 +261,33 @@ test("isFiller: pleasantries only, never answers or needs", () => {
     "Thanks, but I'm scared",
   ])
     assert.equal(isFiller(t), false, t);
+});
+
+test("redact: the member's details as people say them, and emails before names", async () => {
+  const { M } = await import("../src/data/members.js");
+  const maria = M.find((m) => m.id === "KP-100234");
+  const said = [
+    "Sure, it's Maria Alvarez, member ID KP-100234, or just 100234.",
+    "April 12, 1978, or 12th of April 1978, or 4/12/78.",
+    "My email is maria.alvarez@example.com and my cell is 555-010-2231.",
+    "We live at 22 Elm Street in Pasadena.",
+  ].map((t) => redact(t, maria));
+  for (const leak of [
+    "Maria",
+    "Alvarez",
+    "100234",
+    "April",
+    "1978",
+    "4/12",
+    "example.com",
+    "2231",
+    "Elm",
+    "Pasadena",
+  ])
+    assert.ok(!said.join(" ").includes(leak), `${leak} leaked: ${said.join(" | ")}`);
+  // What the agent needs stays: other dates and amounts.
+  assert.equal(
+    redact("Shutoff on the 18th, bill is $412.", maria),
+    "Shutoff on the 18th, bill is $412.",
+  );
 });

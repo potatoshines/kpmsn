@@ -1,145 +1,445 @@
 [
- "acupuncture_discount",
- "advance_care_planning",
- "advance_directive",
- "advanced_care_at_home",
- "affordable_fitness",
- "appointment_access",
- "automatic_refills",
- "baby_and_me",
- "birth_preparation",
- "blood_sugar_management",
- "breastfeeding_education",
- "breastfeeding_help",
- "calm_app",
- "caregiver_burnout",
- "caregiver_education",
- "caregiver_support",
- "caregiving_resources",
- "centeringpregnancy",
- "childbirth_education",
- "childcare_access",
- "childcare_assistance",
- "chiropractic_discount",
- "clinician_referred_care",
- "community_resource_navigation",
- "community_resources",
- "daycare_resources",
- "diabetes_class",
- "diabetes_education",
- "diabetes_support",
- "diabetes_support_group",
- "electricity_assistance",
- "emotional_support",
- "emotional_wellness",
- "everyday_anxiety",
- "everyday_stress",
- "exercise_rewards",
- "family_caregiving",
- "financial_assistance",
- "fitness_classes",
- "fitness_discount",
- "fitness_program",
- "fitness_rewards",
- "focus",
- "food_assistance",
- "food_insecurity",
- "food_pantry",
- "future_care_planning",
- "grocery_access",
- "group_prenatal_care",
- "gym_access",
- "gym_membership",
- "gym_visits",
- "hawaii_fitness_rewards",
- "health_goals",
- "healthcare_proxy",
- "healthy_habits",
- "heating_assistance",
- "help_finding_assistance",
- "high_medical_costs",
- "home_based_care",
- "home_delivery",
- "hospital_level_care_at_home",
- "housing_assistance",
- "housing_insecurity",
- "infant_care",
- "infant_sleep_safety",
- "installment_payments",
- "labor_preparation",
- "lactation_consultation",
- "lactation_education",
- "lactation_support",
- "latching_support",
- "life_care_planning_class",
- "living_will",
- "living_with_diabetes",
- "massage_discount",
- "maternity_resources",
- "medical_bills",
- "medical_weight_management",
- "medical_wishes",
- "medicare_fitness",
- "medication_access",
- "medication_management",
- "meditation",
- "milk_supply_support",
- "mindfulness",
- "motivation",
- "multiple_social_needs",
- "musculoskeletal_services",
- "new_parent_support",
- "newborn_care_education",
- "newborn_class",
- "nicotine_support",
- "oakland_prenatal_care",
- "one_pass_medicare",
- "online_wellness",
- "outstanding_balance",
- "parent_support_group",
- "payment_difficulty",
- "payment_plans",
- "peer_support",
- "personalized_health_plan",
- "pharmacy_access",
- "pharmacy_services",
- "physical_activity",
- "postpartum_support",
- "pregnancy_class",
- "pregnancy_education",
- "pregnancy_support",
- "prenatal_support",
- "prenatal_visits",
- "prescription_costs",
- "prescription_delivery",
- "prescription_refills",
- "provider_discount",
- "pumping_education",
- "quit_smoking",
- "quit_vaping",
- "refill_reminders",
- "relaxation",
- "rent_assistance",
- "resource_specialist",
- "shelter_resources",
- "sleep_stories",
- "sleep_support",
- "smoking_cessation",
- "social_support",
- "stress_management",
- "stress_support",
- "support_by_text",
- "text_coaching",
- "tobacco_cessation",
- "type_2_diabetes",
- "utility_assistance",
- "utility_bills",
- "weight_loss_medication_information",
- "weight_management",
- "weight_management_class",
- "weight_management_orientation",
- "weight_management_program",
- "wellness_assessment",
- "wellness_class",
- "wellness_coaching"
+ {
+  "id": "FIN-01",
+  "name": "Medical Financial Assistance (MFA)",
+  "description": "Financial assistance program that may help eligible members with Kaiser medical or pharmacy costs.",
+  "tags": [
+   "financial_assistance",
+   "medical_bills",
+   "payment_difficulty",
+   "high_medical_costs",
+   "prescription_costs"
+  ],
+  "tag": "financial_assistance"
+ },
+ {
+  "id": "FIN-08",
+  "name": "Medical bill payment-plan options",
+  "description": "Payment-plan information for members with outstanding Kaiser medical bills who want to pay over time.",
+  "tags": [
+   "medical_bills",
+   "payment_plans",
+   "installment_payments",
+   "outstanding_balance",
+   "payment_difficulty"
+  ],
+  "tag": "payment_plans"
+ },
+ {
+  "id": "WELL-01",
+  "name": "Wellness Coaching by Phone",
+  "description": "Phone-based wellness coaching to support members with health goals and healthy-habit changes.",
+  "tags": [
+   "wellness_coaching",
+   "healthy_habits",
+   "health_goals",
+   "physical_activity",
+   "motivation"
+  ],
+  "tag": "physical_activity"
+ },
+ {
+  "id": "WELL-05",
+  "name": "Tobacco-cessation coaching",
+  "description": "Wellness coaching resource for members who want support quitting tobacco or vaping.",
+  "tags": [
+   "tobacco_cessation",
+   "smoking_cessation",
+   "quit_vaping",
+   "quit_smoking",
+   "nicotine_support"
+  ],
+  "tag": "tobacco_cessation"
+ },
+ {
+  "id": "WELL-09",
+  "name": "Total Health Assessment and online lifestyle programs",
+  "description": "Online health assessment and lifestyle programs to help members explore health goals and build a wellness plan.",
+  "tags": [
+   "wellness_assessment",
+   "personalized_health_plan",
+   "healthy_habits",
+   "health_goals",
+   "online_wellness"
+  ],
+  "tag": "wellness_assessment"
+ },
+ {
+  "id": "WELL-02",
+  "name": "Medical Weight Management Program orientation",
+  "description": "Orientation resource for members interested in Kaiser’s medical weight management program.",
+  "tags": [
+   "weight_management",
+   "medical_weight_management",
+   "weight_management_program",
+   "weight_management_orientation"
+  ],
+  "tag": "medical_weight_management"
+ },
+ {
+  "id": "WELL-02B",
+  "name": "Weight Loss Options and Medications class",
+  "description": "Educational class covering weight-loss options and medications.",
+  "tags": [
+   "weight_management",
+   "weight_loss_medication_information",
+   "weight_management_class"
+  ],
+  "tag": "weight_loss_medication_information"
+ },
+ {
+  "id": "EDU-03",
+  "name": "Diabetes Basics online class",
+  "description": "Online educational class about type 2 diabetes and day-to-day diabetes management.",
+  "tags": [
+   "diabetes_education",
+   "type_2_diabetes",
+   "blood_sugar_management",
+   "diabetes_class"
+  ],
+  "tag": "diabetes_education"
+ },
+ {
+  "id": "WELL-08A",
+  "name": "Diabetes Support Group",
+  "description": "Peer support group for people seeking connection and support while living with diabetes.",
+  "tags": [
+   "diabetes_support",
+   "peer_support",
+   "diabetes_support_group",
+   "living_with_diabetes"
+  ],
+  "tag": "diabetes_support"
+ },
+ {
+  "id": "WELL-04A",
+  "name": "Emotional Wellness class",
+  "description": "Educational class offering tools and techniques for emotional wellness and stress management.",
+  "tags": [
+   "stress_management",
+   "emotional_wellness",
+   "relaxation",
+   "everyday_anxiety",
+   "wellness_class"
+  ],
+  "tag": "stress_management"
+ },
+ {
+  "id": "MH-01",
+  "name": "Calm app access through Kaiser",
+  "description": "Information about Calm app access through Kaiser, including guided meditation and sleep-related tools.",
+  "tags": [
+   "meditation",
+   "sleep_support",
+   "relaxation",
+   "calm_app",
+   "sleep_stories"
+  ],
+  "tag": "calm_app"
+ },
+ {
+  "id": "MH-02",
+  "name": "Headspace self-guided resources",
+  "description": "Information about Headspace self-guided mindfulness, focus, sleep, and stress-support resources.",
+  "tags": [
+   "mindfulness",
+   "sleep_support",
+   "focus",
+   "stress_support",
+   "meditation"
+  ],
+  "tag": "mindfulness"
+ },
+ {
+  "id": "MH-03",
+  "name": "Headspace emotional-support text coaching",
+  "description": "Information about Headspace text-based emotional-support coaching.",
+  "tags": [
+   "text_coaching",
+   "emotional_support",
+   "everyday_stress",
+   "wellness_coaching",
+   "support_by_text"
+  ],
+  "tag": "text_coaching"
+ },
+ {
+  "id": "FIT-01",
+  "name": "One Pass Select Affinity gym membership",
+  "description": "Information about the optional paid One Pass Select Affinity gym membership and fitness access.",
+  "tags": [
+   "gym_membership",
+   "fitness_discount",
+   "affordable_fitness",
+   "fitness_classes",
+   "gym_access"
+  ],
+  "tag": "gym_membership"
+ },
+ {
+  "id": "FIT-06",
+  "name": "Affinity musculoskeletal provider discounts",
+  "description": "Information about discounts for participating massage, acupuncture, and chiropractic providers.",
+  "tags": [
+   "acupuncture_discount",
+   "massage_discount",
+   "chiropractic_discount",
+   "provider_discount",
+   "musculoskeletal_services"
+  ],
+  "tag": "acupuncture_discount"
+ },
+ {
+  "id": "FIT-07",
+  "name": "Medicare One Pass fitness option",
+  "description": "Information about the One Pass fitness option available with certain Medicare plan configurations.",
+  "tags": [
+   "medicare_fitness",
+   "gym_access",
+   "fitness_program",
+   "one_pass_medicare"
+  ],
+  "tag": "medicare_fitness"
+ },
+ {
+  "id": "FIT-08",
+  "name": "Hawaii Fit Rewards",
+  "description": "Information about Hawaii Fit Rewards, a voluntary fitness rewards program.",
+  "tags": [
+   "hawaii_fitness_rewards",
+   "fitness_rewards",
+   "gym_visits",
+   "exercise_rewards"
+  ],
+  "tag": "hawaii_fitness_rewards"
+ },
+ {
+  "id": "MAT-01",
+  "name": "Pregnancy care resources and support",
+  "description": "Kaiser maternity resources and support for members seeking information during pregnancy.",
+  "tags": [
+   "pregnancy_support",
+   "maternity_resources",
+   "pregnancy_education",
+   "prenatal_support"
+  ],
+  "tag": "maternity_resources"
+ },
+ {
+  "id": "MAT-03",
+  "name": "Preparing for Childbirth online class",
+  "description": "Online childbirth preparation class covering topics related to labor and delivery.",
+  "tags": [
+   "childbirth_education",
+   "labor_preparation",
+   "pregnancy_class",
+   "birth_preparation"
+  ],
+  "tag": "childbirth_education"
+ },
+ {
+  "id": "MAT-04",
+  "name": "Breastfeeding Basics online class",
+  "description": "Online educational class about breastfeeding, pumping, and preparing for infant feeding.",
+  "tags": [
+   "breastfeeding_education",
+   "lactation_education",
+   "pumping_education",
+   "pregnancy_class"
+  ],
+  "tag": "breastfeeding_education"
+ },
+ {
+  "id": "MAT-05",
+  "name": "Lactation consultation information",
+  "description": "Information about lactation consultation support for breastfeeding and milk-supply concerns.",
+  "tags": [
+   "lactation_support",
+   "breastfeeding_help",
+   "latching_support",
+   "milk_supply_support",
+   "lactation_consultation"
+  ],
+  "tag": "lactation_support"
+ },
+ {
+  "id": "MAT-06",
+  "name": "Newborn Care class",
+  "description": "Educational class covering newborn care topics such as bathing, diapering, and infant sleep safety.",
+  "tags": [
+   "newborn_care_education",
+   "newborn_class",
+   "infant_care",
+   "infant_sleep_safety"
+  ],
+  "tag": "newborn_care_education"
+ },
+ {
+  "id": "MAT-09",
+  "name": "Baby and Me parent support group",
+  "description": "Parent support group for new parents and families with infants.",
+  "tags": [
+   "new_parent_support",
+   "parent_support_group",
+   "postpartum_support",
+   "peer_support",
+   "baby_and_me"
+  ],
+  "tag": "new_parent_support"
+ },
+ {
+  "id": "MAT-10",
+  "name": "CenteringPregnancy group prenatal care (Oakland)",
+  "description": "Group prenatal care option listed for the Oakland area.",
+  "tags": [
+   "group_prenatal_care",
+   "pregnancy_support",
+   "prenatal_visits",
+   "centeringpregnancy",
+   "oakland_prenatal_care"
+  ],
+  "tag": "group_prenatal_care"
+ },
+ {
+  "id": "SOC-02",
+  "name": "Community Support Hub: food assistance connections",
+  "description": "Community Support Hub pathway for finding food assistance and local food resources.",
+  "tags": [
+   "food_assistance",
+   "food_insecurity",
+   "food_pantry",
+   "grocery_access",
+   "community_resources"
+  ],
+  "tag": "food_assistance"
+ },
+ {
+  "id": "SOC-03",
+  "name": "Community Support Hub: housing assistance connections",
+  "description": "Community Support Hub pathway for finding housing assistance and local housing resources.",
+  "tags": [
+   "housing_assistance",
+   "housing_insecurity",
+   "rent_assistance",
+   "shelter_resources",
+   "community_resources"
+  ],
+  "tag": "housing_assistance"
+ },
+ {
+  "id": "SOC-04",
+  "name": "Community Support Hub: utility-bill assistance connections",
+  "description": "Community Support Hub pathway for finding assistance with utility bills and essential services.",
+  "tags": [
+   "utility_assistance",
+   "utility_bills",
+   "electricity_assistance",
+   "heating_assistance",
+   "community_resources"
+  ],
+  "tag": "utility_assistance"
+ },
+ {
+  "id": "SOC-05",
+  "name": "Community Support Hub: childcare resources",
+  "description": "Community Support Hub pathway for finding childcare resources in a member’s local area.",
+  "tags": [
+   "childcare_assistance",
+   "childcare_access",
+   "daycare_resources",
+   "appointment_access",
+   "community_resources"
+  ],
+  "tag": "childcare_assistance"
+ },
+ {
+  "id": "SOC-06",
+  "name": "Community Support Hub: resource specialist help",
+  "description": "Community Support Hub pathway for help navigating and finding relevant community resources.",
+  "tags": [
+   "community_resource_navigation",
+   "resource_specialist",
+   "social_support",
+   "help_finding_assistance",
+   "multiple_social_needs"
+  ],
+  "tag": "community_resource_navigation"
+ },
+ {
+  "id": "CG-01",
+  "name": "Caregiver support resources",
+  "description": "Kaiser caregiver education and support resources for people caring for family members.",
+  "tags": [
+   "caregiver_support",
+   "caregiving_resources",
+   "caregiver_burnout",
+   "family_caregiving",
+   "caregiver_education"
+  ],
+  "tag": "caregiver_support"
+ },
+ {
+  "id": "LIFE-01",
+  "name": "Life Care Planning and directive resources",
+  "description": "Information and resources for advance care planning and documenting future healthcare wishes.",
+  "tags": [
+   "advance_care_planning",
+   "advance_directive",
+   "living_will",
+   "healthcare_proxy",
+   "medical_wishes"
+  ],
+  "tag": "living_will"
+ },
+ {
+  "id": "LIFE-05",
+  "name": "Life Care Planning workshop",
+  "description": "Educational workshop about life care planning, advance directives, and future healthcare decisions.",
+  "tags": [
+   "advance_care_planning",
+   "advance_directive",
+   "life_care_planning_class",
+   "healthcare_proxy",
+   "future_care_planning"
+  ],
+  "tag": "life_care_planning_class"
+ },
+ {
+  "id": "RX-03",
+  "name": "Prescription home delivery ($0 shipping)",
+  "description": "Eligible Kaiser prescriptions mailed to a member’s home, with $0 standard shipping.",
+  "tags": [
+   "prescription_delivery",
+   "home_delivery",
+   "pharmacy_access",
+   "prescription_refills",
+   "medication_access"
+  ],
+  "tag": "prescription_delivery"
+ },
+ {
+  "id": "RX-05",
+  "name": "Automatic prescription refills",
+  "description": "Information about automatic refills for eligible prescriptions, with member opt-in.",
+  "tags": [
+   "automatic_refills",
+   "prescription_refills",
+   "refill_reminders",
+   "medication_management",
+   "pharmacy_services"
+  ],
+  "tag": "automatic_refills"
+ },
+ {
+  "id": "SPEC-01",
+  "name": "Advanced Care at Home option",
+  "description": "Information about Kaiser’s Advanced Care at Home option, a specialized care pathway directed by a clinician.",
+  "tags": [
+   "advanced_care_at_home",
+   "hospital_level_care_at_home",
+   "clinician_referred_care",
+   "home_based_care"
+  ],
+  "tag": "advanced_care_at_home"
+ }
 ]

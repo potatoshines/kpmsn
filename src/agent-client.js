@@ -19,33 +19,82 @@ import { normTag } from "./data/catalog.js";
 const FILLER =
   /^(?:(?:ok(?:ay)?|alright|all right|great|perfect|sure|cool|got it|sounds good|mhm|uh[- ]?huh|hmm|hi|hello|hey|bye|goodbye|good ?bye|thanks?|thank you|thank you so much|thanks so much|you too|have a (?:good|great|nice) (?:day|one)|that'?s (?:all|it|great|perfect))[\s,.!]*)+$/i;
 export const isFiller = (text) => FILLER.test(String(text || "").trim());
-// How urgent the agent rated a need: "high", "medium" or "low" ("" when not rated).
+// How urgent the agent rated a need: "high", "medium" or "low" ("" when not rated), and the 1-10
+// score that level comes from (null when the agent gave none), used to rank the cards.
 export const PRIORITY = ["high", "medium", "low"];
+export const toScore = (v) => (Number.isInteger(v) && v >= 1 && v <= 10 ? v : null);
 
 const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Removes what identifies the member before any text leaves the browser: name, member ID, phone,
 // date of birth, address, plus any phone number or email address that appears in the words.
+// Emails and phone numbers go first, so a name inside an email address cannot break the match.
+// The member's own details are also matched the way people say them: the date of birth as
+// "April 12, 1978" or "4/12/78", the member ID without its letters, "Street" for "St".
+const MONTHS =
+  "january february march april may june july august september october november december".split(
+    " ",
+  );
+const SUFFIX = {
+  st: "street",
+  ave: "avenue",
+  rd: "road",
+  blvd: "boulevard",
+  dr: "drive",
+  ln: "lane",
+  ct: "court",
+  pl: "place",
+};
+function dobPatterns(dob) {
+  const x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dob || "").trim());
+  if (!x) return [];
+  const [, y, mo, d] = x,
+    name = MONTHS[+mo - 1],
+    month = `(?:${name}|${name.slice(0, 3)}\\.?)`,
+    day = `0?${+d}(?:st|nd|rd|th)?`,
+    year = `(?:${y}|'?${y.slice(2)})`;
+  return [
+    `${month}\\s+${day},?\\s+(?:of\\s+)?${year}`, // April 12, 1978
+    `${day}\\s+(?:of\\s+)?${month},?\\s+${year}`, // 12th of April 1978
+    `\\b0?${+mo}[/.-]0?${+d}[/.-]${year}\\b`, // 4/12/1978, 04-12-78
+  ];
+}
+function addressPatterns(addr) {
+  const street = String(addr || "")
+    .split(",")[0]
+    .trim();
+  const x = /^(.*?)\s+([A-Za-z]+)\.?$/.exec(street);
+  if (!x) return [];
+  const suf = x[2].toLowerCase(),
+    long = SUFFIX[suf] || suf,
+    short = Object.keys(SUFFIX).find((k) => SUFFIX[k] === long) || suf;
+  return [`\\b${rx(x[1])}\\s+(?:${long}|${short}\\.?)\\b`];
+}
 export function redact(text, m) {
-  const ids = new Set();
-  if (m) {
-    ids.add(m.id).add(m.ph).add(m.dob).add(m.addr).add(m.name);
-    String(m.name || "")
-      .split(/\s+/)
-      .forEach((p) => ids.add(p));
-    String(m.addr || "")
-      .split(",")
-      .forEach((p) => ids.add(p));
-  }
-  let out = String(text);
-  [...ids]
-    .map((s) => String(s || "").trim())
-    .filter((s) => s.length >= 3)
-    .sort((a, b) => b.length - a.length)
-    .forEach((s) => (out = out.replace(new RegExp(rx(s), "gi"), "[removed]")));
-  return out
-    .replace(/(?:\(\s*)?\b\d{3}[-.\s)]*\d{3}[-.\s]?\d{4}\b/g, "[removed]")
-    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[removed]");
+  let out = String(text)
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[removed]")
+    .replace(/(?:\(\s*)?\b\d{3}[-.\s)]*\d{3}[-.\s]?\d{4}\b/g, "[removed]");
+  if (!m) return out;
+  const ids = new Set([m.id, m.ph, m.dob, m.addr, m.name]);
+  String(m.name || "")
+    .split(/\s+/)
+    .forEach((p) => ids.add(p));
+  String(m.addr || "")
+    .split(",")
+    .forEach((p) => ids.add(p));
+  const digits = String(m.id || "").replace(/\D/g, "");
+  if (digits.length >= 5) ids.add(digits);
+  const patterns = [
+    ...dobPatterns(m.dob),
+    ...addressPatterns(m.addr),
+    ...[...ids]
+      .map((s) => String(s || "").trim())
+      .filter((s) => s.length >= 3)
+      .sort((a, b) => b.length - a.length)
+      .map(rx),
+  ];
+  for (const p of patterns) out = out.replace(new RegExp(p, "gi"), "[removed]");
+  return out;
 }
 
 export function createAgent({
@@ -148,7 +197,14 @@ export function createAgent({
         if (!tag || !want.includes(turn) || seen.has(turn + " " + tag)) continue;
         seen.add(turn + " " + tag);
         const priority = PRIORITY.includes(it?.priority) ? it.priority : "";
-        items.push({ tag, source: "transcript", turn, evidence: textOf(turn), priority });
+        items.push({
+          tag,
+          source: "transcript",
+          turn,
+          evidence: textOf(turn),
+          priority,
+          score: toScore(it?.score),
+        });
       }
       cache.set(key, items);
       return { items: items.map((x) => ({ ...x })), mode: "agent" };

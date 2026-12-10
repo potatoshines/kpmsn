@@ -11,7 +11,9 @@
     "runs:index": "node scripts/index-runs.mjs",
     "format": "prettier --write .",
     "export:members": "node -e \"import('./src/data/members.js').then(m => console.log(JSON.stringify(m.M)))\" > agent/out/members.export.json",
-    "links:check": "node scripts/check-links.mjs"
+    "links:check": "node scripts/check-links.mjs",
+    "evals": "node scripts/evals.mjs",
+    "evals:live": "node scripts/evals.mjs --live"
   },
   "devDependencies": {
     "prettier": "^3.3.0"

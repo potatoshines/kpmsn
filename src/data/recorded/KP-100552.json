@@ -1,7 +1,7 @@
 {
   "version": 1,
   "member": "KP-100552",
-  "recordedAt": "2026-11-18T18:31:14.012Z",
+  "recordedAt": "2026-12-10T22:47:41.898Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -25,7 +25,15 @@
     "2": [],
     "3": [
       "food_assistance",
-      "food_insecurity"
+      "community_resource_navigation"
     ]
+  },
+  "priority": {
+    "food_assistance": "medium",
+    "community_resource_navigation": "medium"
+  },
+  "score": {
+    "food_assistance": 7,
+    "community_resource_navigation": 7
   }
 }

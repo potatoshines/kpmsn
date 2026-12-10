@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "member": "KP-100234",
+  "name": "Priority order",
+  "recordedAt": "2026-12-10T22:46:16.991Z",
+  "model": "gemini-3.5-flash-lite",
+  "transcript": [
+    [
+      "Rep",
+      "Member Services, how can I help?"
+    ],
+    [
+      "Member",
+      "First, a small thing: does Kaiser have any discount on gym memberships? No rush on that one."
+    ],
+    [
+      "Rep",
+      "I can check. Anything else?"
+    ],
+    [
+      "Member",
+      "Groceries have been tight since my hours got cut, so some help with food would be nice."
+    ],
+    [
+      "Member",
+      "And the big one: the electric company says they'll shut off our power this Friday, and my diabetes medicine has to stay in the fridge."
+    ],
+    [
+      "Rep",
+      "That's urgent. Let me see what we have."
+    ]
+  ],
+  "tags": {
+    "2": [
+      "gym_membership",
+      "medicare_fitness"
+    ],
+    "4": [
+      "food_assistance"
+    ],
+    "5": [
+      "utility_assistance"
+    ]
+  },
+  "priority": {
+    "gym_membership": "low",
+    "medicare_fitness": "low",
+    "food_assistance": "medium",
+    "utility_assistance": "high"
+  },
+  "score": {
+    "gym_membership": 2,
+    "medicare_fitness": 2,
+    "food_assistance": 6,
+    "utility_assistance": 10
+  }
+}

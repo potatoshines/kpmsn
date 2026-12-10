@@ -8,7 +8,7 @@
 // If the agent cannot be reached the keyword rules in data/tag-rules.js answer instead. Resources
 // come from data/kp_resource_opportunity_catalog.csv.
 import { M, SC } from "./data/members.js";
-import { loadCatalog, emptyCatalog, matchTags, normTag, humanTag } from "./data/catalog.js";
+import { loadCatalog, emptyCatalog, matchTags, humanTag } from "./data/catalog.js";
 import { RULES, tagProfile, tagText, recordContext, conflicts } from "./data/tag-rules.js";
 import { esc, escAttr, nameOf, isFlagged, cardParts, linkProblem } from "./card.js";
 import { createAgent, isFiller } from "./agent-client.js";
@@ -16,6 +16,7 @@ import { createAdmin } from "./admin.js";
 import { createStats } from "./stats.js";
 import { loadRun, loadIndex, runsFor, runItems, buildRun, fileFor } from "./recorded.js";
 import { canWriteFolder, saveToFolder } from "./run-store.js";
+import { addSuggestions, comparePriority, higher } from "./suggest.js";
 
 let adminCode = "";
 // Usage counters (demo): made-up starting numbers from the catalog plus this session's calls.
@@ -256,6 +257,7 @@ let rec = null, // the recorded run being replayed (or whose transcript is being
   loadingRec = false,
   runLog = {}, // live run: line number -> tags the agent returned
   runPrio = {}, // live run: tag -> the highest priority the agent gave it
+  runScore = {}, // live run: tag -> the highest 1-10 score the agent gave it
   runClean = true, // false as soon as one line was tagged by the fallback rules
   batch = [], // live run: Member turns collected for the next agent call
   pending = 0;
@@ -351,8 +353,10 @@ function queueTagging() {
         const tags = items.filter((x) => x.turn === turn).map((x) => x.tag);
         if (mode === "agent") runLog[turn] = tags;
         for (const x of items)
-          if (mode === "agent" && x.turn === turn && x.priority)
-            runPrio[x.tag] = higher(runPrio[x.tag], x.priority);
+          if (mode === "agent" && x.turn === turn) {
+            if (x.priority) runPrio[x.tag] = higher(runPrio[x.tag], x.priority);
+            if (x.score) runScore[x.tag] = Math.max(runScore[x.tag] || 0, x.score);
+          }
         tagLog[turn] = { tags, via: mode === "agent" ? "" : "keyword rules" };
       }
       if (mode !== "agent") runClean = false;
@@ -378,34 +382,22 @@ function queueTagging() {
 }
 // The seam for the tagging agent. `items` is what the agent returns:
 //   [{ tag, source: "transcript" | "profile", turn?, evidence }]
-// Tags are matched to catalog rows (matchTags). A card keeps the first transcript line that produced
-// it (`tr` quote, `at` line number, `tt` that line's tags) and its profile evidence (`pf`).
+// Tags are matched to catalog rows and merged into one card per resource (src/suggest.js).
 function applyTags(items) {
-  const groups = new Map();
-  for (const it of items) {
-    const key = it.source == "profile" ? "pf" : "tr" + it.turn;
-    (groups.get(key) || groups.set(key, []).get(key)).push(it);
-  }
-  for (const [key, g] of groups)
-    for (const hit of matchTags(
-      catalog,
-      g.map((x) => x.tag),
-    )) {
-      const why = g.find((x) => hit.tags.includes(normTag(x.tag))),
-        s = sug[hit.id] || (sug[hit.id] = {});
-      if (key == "pf") {
-        if (!s.pf) s.pf = why.evidence;
-      } else {
-        if (!s.tr) Object.assign(s, { tr: why.evidence, at: why.turn, tt: hit.tags });
-        for (const x of g) if (hit.tags.includes(normTag(x.tag))) s.pri = higher(s.pri, x.priority);
-      }
-    }
+  addSuggestions(sug, catalog, items);
 }
-// Priority: the agent rates each need high, medium or low. Cards sort high first; unrated cards
-// (profile-only, keyword rules, older recordings) go after medium and before low. Ties keep call order.
-const RANK = { high: 0, medium: 1, "": 2, low: 3 };
-const higher = (a = "", b = "") => (!b ? a : !a || RANK[b] < RANK[a] ? b : a);
-const byPriority = (a, b) => (RANK[sug[a].pri || ""] ?? 2) - (RANK[sug[b].pri || ""] ?? 2);
+function byPriority(a, b) {
+  return comparePriority(sug, a, b);
+}
+// The card's priority tag: the agent's 1-10 score when it gave one ("High priority · 9/10" in the
+// warning color, "Priority 5/10" otherwise). Older saved runs have only a level: high is shown.
+function priorityTag(s) {
+  if (s.score)
+    return s.pri === "high"
+      ? `<span class="tag v" title="Urgency score from the agent, 1 to 10">High priority · ${s.score}/10</span>`
+      : `<span class="tag" title="Urgency score from the agent, 1 to 10">Priority ${s.score}/10</span>`;
+  return s.pri === "high" ? '<span class="tag v">High priority</span>' : "";
+}
 function draw() {
   const ks = Object.keys(sug),
     tk = ks.filter((k) => sug[k].tr),
@@ -441,8 +433,8 @@ function draw() {
                   ? "⚠ Check the record"
                   : noLink
                     ? "⚠ Link unavailable"
-                    : "● Potentially relevant";
-            return `<div class="card sug ${on ? "sel" : ""}">${title}${statHtml(k)}<div class="tags">${s.pri === "high" ? '<span class="tag v">High priority</span>' : ""}${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span></div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
+                    : "";
+            return `<div class="card sug ${on ? "sel" : ""}">${title}${statHtml(k)}<div class="tags">${priorityTag(s)}${r.linkFixture ? '<span class="tag pf">Test case</span>' : ""}${s.tr ? '<span class="tag">Call transcript</span>' : ""}${s.pf ? '<span class="tag pf">Member profile</span>' : ""}${state ? `<span class="tag ${flagged || clash.length || (noLink && !on) ? "v" : ""}">${state}</span>` : ""}</div>${clash.map((c) => `<p class="flag">⚠ ${esc(c)}</p>`).join("")}${body}<div class="row"><button data-s="${escAttr(k)}" aria-pressed="${on}"${flagged ? " disabled" : ""}>${on ? "Remove from follow-up" : "Select for follow-up"}</button><button data-x="${escAttr(k)}">Dismiss</button></div></div>`;
           })
           .join("")
       : `<p class="mut">${ks.length ? "No suggestions from the " + (flt == "tr" ? "call transcript" : "member profile") + " yet." : callDone() ? "" : "No relevant resource found yet. Keep listening or ask the assistant."}</p>`;
@@ -506,6 +498,7 @@ function clr() {
   i = 0;
   runLog = {};
   runPrio = {};
+  runScore = {};
   runClean = true;
   pending = 0;
   batch = [];
@@ -859,6 +852,7 @@ admin.onSave(async () => {
     transcript: txt.map((l) => [...l]),
     tagsByTurn: runLog,
     priority: runPrio,
+    score: runScore,
     model: agent.budget?.model,
   });
   if (!r.ok) return admin.setSave(false, "Could not save: " + r.error);

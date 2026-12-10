@@ -9,7 +9,8 @@
 //   { "version": 1, "member": "KP-100234", "name": "Unrelated call", "recordedAt": "2026-11-18T17:02:11.000Z",
 //     "model": "gemini-...",
 //     "transcript": [["Rep", "..."], ["Member", "..."]],
-//     "tags": { "2": ["medical_bills", "payment_difficulty"], "4": [] } }
+//     "tags": { "2": ["medical_bills", "payment_difficulty"], "4": [] },
+//     "priority": { "medical_bills": "high" }, "score": { "medical_bills": 9 } }   (both optional)
 //
 // `tags` is keyed by the 1-based line number of each Member line and holds only what the agent returned.
 // The cards are computed from these tags and the current catalog every time, so a catalog edit shows up
@@ -130,6 +131,14 @@ export function validateRun(raw, memberId) {
     for (const [k, v] of Object.entries(raw.priority))
       if (["high", "medium", "low"].includes(v) && normTag(k)) priority[normTag(k)] = v;
   }
+  // Optional: { tag: 1-10 }, the agent's urgency score for each tag (used to rank the cards).
+  const score = {};
+  if (raw.score != null) {
+    if (typeof raw.score !== "object" || Array.isArray(raw.score))
+      return bad("score must be an object of tag: a whole number from 1 to 10.");
+    for (const [k, v] of Object.entries(raw.score))
+      if (Number.isInteger(v) && v >= 1 && v <= 10 && normTag(k)) score[normTag(k)] = v;
+  }
   if (raw.name != null && (typeof raw.name !== "string" || raw.name.length > MAX_NAME))
     return bad(`name must be text of at most ${MAX_NAME} characters.`);
   const when = new Date(raw.recordedAt);
@@ -145,6 +154,7 @@ export function validateRun(raw, memberId) {
       transcript,
       tags,
       priority,
+      score,
     },
   };
 }
@@ -156,6 +166,7 @@ export function buildRun({
   transcript,
   tagsByTurn,
   priority,
+  score,
   model,
   recordedAt = new Date(),
 }) {
@@ -169,6 +180,7 @@ export function buildRun({
     transcript,
     tags: tagsByTurn,
     ...(priority && Object.keys(priority).length ? { priority } : {}),
+    ...(score && Object.keys(score).length ? { score } : {}),
   };
   const v = validateRun(JSON.parse(JSON.stringify(raw)), member);
   return v.ok
@@ -237,4 +249,5 @@ export const runItems = (run, turn) =>
     turn,
     evidence: run.transcript[turn - 1][1],
     priority: run.priority?.[tag] || "",
+    score: run.score?.[tag] ?? null,
   }));

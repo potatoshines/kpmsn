@@ -205,3 +205,38 @@ test("priority: saved with a run, checked on load, and attached on replay", asyn
   );
   assert.equal(validateRun({ ...old, priority: ["high"] }, "KP-100234").ok, false);
 });
+
+test("score: saved with a run, checked on load, and attached on replay", () => {
+  const r = buildRun({
+    member: "KP-100234",
+    name: "",
+    transcript: [["Member", "Power shutoff Friday, and is there a gym discount?"]],
+    tagsByTurn: { 1: ["utility_assistance", "gym_membership"] },
+    priority: { utility_assistance: "high", gym_membership: "low" },
+    score: { utility_assistance: 9, gym_membership: 2 },
+    model: "m",
+  });
+  assert.equal(r.ok, true);
+  const v = validateRun(JSON.parse(r.json), "KP-100234");
+  assert.deepEqual(
+    runItems(v.run, 1).map((x) => [x.tag, x.score]),
+    [
+      ["utility_assistance", 9],
+      ["gym_membership", 2],
+    ],
+  );
+  const old = JSON.parse(r.json);
+  delete old.score;
+  assert.equal(
+    runItems(validateRun(old, "KP-100234").run, 1)[0].score,
+    null,
+    "older runs: no score",
+  );
+  assert.deepEqual(
+    validateRun({ ...old, score: { gym_membership: 0, utility_assistance: 7.5 } }, "KP-100234").run
+      .score,
+    {},
+    "out of range or not whole: dropped",
+  );
+  assert.equal(validateRun({ ...old, score: [9] }, "KP-100234").ok, false);
+});

@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Expired link",
-  "recordedAt": "2026-12-01T17:13:07.309Z",
+  "recordedAt": "2026-12-10T22:46:02.474Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -16,8 +16,16 @@
   ],
   "tags": {
     "1": [
-      "medical_bills",
-      "financial_assistance"
+      "financial_assistance",
+      "payment_plans"
     ]
+  },
+  "priority": {
+    "financial_assistance": "medium",
+    "payment_plans": "medium"
+  },
+  "score": {
+    "financial_assistance": 7,
+    "payment_plans": 7
   }
 }
