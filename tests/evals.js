@@ -50,7 +50,10 @@ export const EVALS = [
     expected: "Recommend multiple resources",
     file: "KP-100234--multiple-concerns",
     name: "Multiple concerns",
-    must: ["FIN-01", "FIN-08", "SOC-02", "SOC-05"],
+    // Each concern needs a fitting resource. For the bill either one fits: "Can I pay it monthly?"
+    // points to a payment plan, and financial assistance is a judgment call, not a requirement.
+    must: ["SOC-02", "SOC-05"],
+    mustAny: [["FIN-01", "FIN-08"]],
     mustNot: ["SOC-03", "SOC-04", "SOC-06"],
     minConcerns: 3,
     notFlagged: true,

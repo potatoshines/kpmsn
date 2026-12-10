@@ -91,7 +91,8 @@ empty.
 
 **EVAL-003 Multiple concerns** · `KP-100234--multiple-concerns.txt` · Maria Alvarez
 
-- ✅ Bill help (FIN-08, FIN-01), food (SOC-02) and childcare (SOC-05), with three Detected concerns.
+- ✅ Bill help (payment plans FIN-08 or financial assistance FIN-01; she asks to pay monthly, so a
+  payment plan alone is enough), food (SOC-02) and childcare (SOC-05), with three Detected concerns.
 - Profile cards (her balance, diabetes) are expected too.
 - ❌ Any of the three concerns missing.
 
