@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Multiple concerns",
-  "recordedAt": "2026-12-10T22:45:31.015Z",
+  "recordedAt": "2026-12-11T00:27:06.276Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -44,11 +44,11 @@
   "priority": {
     "payment_plans": "medium",
     "food_assistance": "high",
-    "childcare_assistance": "high"
+    "childcare_assistance": "medium"
   },
   "score": {
     "payment_plans": 5,
-    "food_assistance": 9,
-    "childcare_assistance": 8
+    "food_assistance": 8,
+    "childcare_assistance": 7
   }
 }
