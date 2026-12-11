@@ -1,7 +1,7 @@
 // Turns tag items into suggestion cards. Shared by the site (app.js) and the eval runner
 // (scripts/evals.mjs), so an eval scores exactly the cards a representative would see.
 //
-// items: [{ tag, source: "transcript" | "profile", turn?, evidence, priority? }]
+// items: [{ tag, source: "transcript" | "profile", turn?, evidence, score?, priority? }]
 // sug:   { [resource_id]: { tr?, at?, tt?, pf?, pri? } }, filled in place, one entry per resource.
 //   tr/at/tt  the first transcript line that produced the card: quote, line number, matched tags
 //   pf        the profile evidence, when the member record also selects it
