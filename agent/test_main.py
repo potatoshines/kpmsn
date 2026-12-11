@@ -303,3 +303,8 @@ def test_known_needs_reach_the_model_as_already_found(monkeypatch):
     assert seen[0]["already_found"] == ["help paying an electric bill", "x" * 150]
     assert "already_found" not in seen[1]
     assert c.post("/tag", json={**body, "known_needs": ["n"] * 31}, headers=GOOD).status_code == 422
+
+
+def test_prompt_keeps_every_need_in_a_turn_when_skipping_repeats():
+    # Skipping repeats must not hide a new need that shares a line with an old one.
+    assert "already_found" in main.SYSTEM and "A single turn can hold several needs" in main.SYSTEM
