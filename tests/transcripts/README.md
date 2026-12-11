@@ -15,6 +15,8 @@ npm run evals:live -- --no-save                # try an agent change without ove
 npm run evals -- --tune                        # best match cut-offs from the last live run, free
 ```
 
+A live run ends with the tokens used, how many were thinking, and the cost at Gemini 3.5 Flash-Lite prices. `AGENT_URL=http://localhost:8080` points it at an agent running locally instead of the deployed one.
+
 The agent describes each need and semantic search matches it to resources. A failing live eval
 prints what the agent understood and the nearest resources. If the right resource is close but cut
 off, `--tune` finds better cut-offs without another live run. If it isn't among the nearest at all,

@@ -40,7 +40,11 @@ const LIVE = flag("--live"),
   SAVE = !flag("--no-save"),
   FAILED = flag("--failed"),
   TUNE = flag("--tune");
+// AGENT_URL points --live at another agent service, such as one running locally.
+const LIVE_AGENT = { ...AGENT, url: process.env.AGENT_URL || AGENT.url };
 const NEEDS_FILE = "agent/out/eval-needs.json";
+// Per 1M tokens, for the cost line of a live run (README: Cost at scale). Thinking is billed as output.
+const PRICE = { model: "Gemini 3.5 Flash-Lite", in: 0.3, out: 2.5 };
 // The service's defaults (agent/main.py); --tune reports how they do next to the best found.
 const DEFAULT_MATCH = { min: 0.62, margin: 0.06, top: 3 },
   DEFAULT_FLOOR = 0.58,
@@ -101,15 +105,15 @@ async function tagCall(transcript, member, live) {
           res
             .clone()
             .json()
-            .then((b) => b.needs || [])
-            .catch(() => []),
+            .then((b) => ({ needs: b.needs || [], thoughts: +b.usage?.thoughts || 0 }))
+            .catch(() => ({ needs: [], thoughts: 0 })),
         );
       return res;
     }
     return { ok: true, status: 200, json: async () => ({ items: [] }) };
   };
   const agent = createAgent({
-    cfg: live ? { ...AGENT, timeoutMs: 30000 } : { ...AGENT, url: "http://capture.invalid" },
+    cfg: live ? { ...LIVE_AGENT, timeoutMs: 30000 } : { ...AGENT, url: "http://capture.invalid" },
     fetchFn,
     getCode: () => (live ? process.env.AGENT_ADMIN_CODE : "capture"),
   });
@@ -139,7 +143,10 @@ async function tagCall(transcript, member, live) {
     priority,
     score,
     sent,
-    needs: (await Promise.all(needs)).flat(),
+    ...(await Promise.all(needs)).reduce(
+      (a, r) => ({ needs: [...a.needs, ...r.needs], thoughts: a.thoughts + r.thoughts }),
+      { needs: [], thoughts: 0 },
+    ),
     tokens: agent.tokens,
     model: agent.budget?.model || "",
   };
@@ -274,9 +281,10 @@ async function main() {
   if (LIVE && !process.env.AGENT_ADMIN_CODE)
     exit("--live needs the admin code: read -s AGENT_ADMIN_CODE && export AGENT_ADMIN_CODE");
   if (LIVE) {
-    const ok = await createAgent({ getCode: () => process.env.AGENT_ADMIN_CODE }).verify(
-      process.env.AGENT_ADMIN_CODE,
-    );
+    const ok = await createAgent({
+      cfg: LIVE_AGENT,
+      getCode: () => process.env.AGENT_ADMIN_CODE,
+    }).verify(process.env.AGENT_ADMIN_CODE);
     if (!ok.ok) exit(`The agent refused to start (${ok.reason}).`);
     console.log(`Agent: ${ok.model}, ${ok.remaining}/${ok.limit} calls left today\n`);
   }
@@ -297,7 +305,7 @@ async function main() {
   }
 
   if (TUNE) return tune(list);
-  const total = { in: 0, out: 0, calls: 0 },
+  const total = { in: 0, out: 0, thoughts: 0, calls: 0 },
     rows = [],
     seenNeeds = {};
   let saves = 0;
@@ -311,6 +319,7 @@ async function main() {
         total.in += t.tokens.in;
         total.out += t.tokens.out;
         total.calls += t.tokens.calls;
+        total.thoughts += t.thoughts;
         seenNeeds[ev.file] = t.needs;
         const b = buildRun({
           member: member.id,
@@ -391,7 +400,8 @@ async function main() {
   );
   if (LIVE)
     console.log(
-      `Agent: ${total.calls} calls, ${total.in} tokens in, ${total.out} out.` +
+      `Agent: ${total.calls} calls, ${total.in} tokens in, ${total.out} out (${total.thoughts} of them thinking), ` +
+        `about $${((total.in * PRICE.in + total.out * PRICE.out) / 1e6).toFixed(4)} at ${PRICE.model} prices.` +
         (SAVE
           ? ` Saved ${saves} run(s) to src/data/recorded/; review and commit them.`
           : " Nothing saved (--no-save)."),

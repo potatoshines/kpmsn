@@ -281,3 +281,15 @@ def test_embed_batches_or_falls_back_to_one_text_per_request(monkeypatch):
     except RuntimeError as e:
         assert "404" in str(e)
     main._auth["batch"] = None
+
+
+def test_profile_data_never_reaches_the_model(monkeypatch):
+    seen = []
+    monkeypatch.setattr(main, "call_model", lambda p, *a: (seen.append(p), json.dumps({"items": []}))[1])
+    c.post("/tag", json={**body, "profile": {"name": "Maria Alvarez"}}, headers=GOOD)
+    assert seen and "Maria" not in seen[0] and "profile" not in json.loads(seen[0])
+
+
+def test_the_check_asks_for_no_thinking_and_the_reading_step_for_minimal():
+    assert main._THINK["check"][0] == {"thinking_budget": 0}
+    assert main._THINK["read"][0] == {"thinking_level": "MINIMAL"}
