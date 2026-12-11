@@ -120,7 +120,7 @@ only this call.
 
 - ✅ Diabetes help (EDU-03, WELL-08A), utility bill help (SOC-04), and something for stress (WELL-04A,
   Calm or Headspace).
-- ✅ The meter shows about 10 calls and roughly 13,500 tokens in (measured: 10 calls, 13,444 in, 470
-  out, about half a cent). The six small-talk lines show "skipped: small talk".
+- ✅ The meter shows about 10 calls and roughly 12,600 tokens in (measured: 10 calls, 12,591 in, 694
+  out, about $0.0055, including the check step). The six small-talk lines show "skipped: small talk".
 - ❌ Anything from the traps: payment plans (already set up), prescription delivery (picks up fine),
   maternity (her sister, not on Kaiser), tobacco (quit years ago), gym (walks on her own).
