@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Healthcare costs",
-  "recordedAt": "2026-12-10T22:45:08.630Z",
+  "recordedAt": "2026-12-11T00:27:02.230Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -41,6 +41,6 @@
   },
   "score": {
     "financial_assistance": 9,
-    "payment_plans": 6
+    "payment_plans": 7
   }
 }

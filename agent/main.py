@@ -72,13 +72,13 @@ How to read the call:
 - If you cannot understand what the member is saying, tag nothing.
 
 Output:
-- One item per distinct need. "need": the help that would address it, in plain, general words (what kind of support, for whom, for what problem), without names or personal details. It is used to search a support catalog, so describe the help, not the member's exact words.
-- source "transcript" for the member's words; source "profile" only when the profile data directly shows it.
-- "evidence": a quote of 8 words or fewer (member's words or the profile field). No evidence, no item.
+- One item per distinct need. "need": the help that would address it, in 10 words or fewer of plain, general words (what kind of support, for whom, for what problem), without names or personal details. It is used to search a support catalog, so describe the help, not the member's exact words.
+- "evidence": the member's words the need comes from, 6 words or fewer. No evidence, no item.
 - If the input has "tag_turns", report needs only from those turns. Other turns are context for meaning: never report them.
+- "already_found" lists needs reported earlier in this call. Do not report one again when the member only repeats or adds detail to it. Report it again only if the turns change what help would address it, or make it more urgent; then give the new description or score. A single turn can hold several needs: report each one, even when the turn also mentions a need already found.
 - "turn": the turn the evidence comes from.
 - "score": a whole number from 1 to 10 for urgency: how soon and how badly the member is harmed if nothing is done. 8-10 harm is near or already happening, 4-7 a real need with no deadline, 1-3 a convenience or something the member says can wait. Score the needs in a call relative to each other.
-- Do not guess eligibility. Do not infer facts the call or profile does not state. Return [] if there is no need."""
+- Do not guess eligibility. Do not infer facts the call does not state. Return [] if there is no need."""
 
 CHECK_SYSTEM = """You check which supports would help a health-plan member with needs found on their call.
 For each need you get what the member said, a plain description of the need, and a few candidate supports.
@@ -100,12 +100,11 @@ SCHEMA = {
         "type": "object",
         "properties": {
             "need": {"type": "string"},  # the help needed, in plain words: the search query
-            "source": {"type": "string", "enum": ["transcript", "profile"]},
             "turn": {"type": "integer"},
             "evidence": {"type": "string"},
             "score": {"type": "integer"},  # 1-10 urgency; the server derives "priority" from it
         },
-        "required": ["need", "source", "turn", "evidence", "score"]}}},
+        "required": ["need", "turn", "evidence", "score"]}}},
     "required": ["items"],
 }
 
@@ -117,47 +116,54 @@ class Turn(BaseModel):
 class Req(BaseModel):
     transcript: list[Turn] = Field(max_length=MAX_TURNS)
     tag_turns: list[int] = Field(default=[], max_length=MAX_TURNS)  # empty = tag every turn
-    profile: dict = {}
+    profile: dict = {}  # accepted from older clients and ignored: profile data never reaches the model
+    known_needs: list[str] = Field(default=[], max_length=30)  # needs found earlier in this call
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["POST"], allow_headers=["*"])
 _client = None
 
-_THINK = [dict(thinking_level="MINIMAL"), dict(thinking_level="LOW"), dict(thinking_budget=0), None]
-_think_ok = None  # index of the first thinking setting the model accepted
+# Thinking settings to try, cheapest first; the first one the model accepts is kept per step. The check
+# is a short yes/no judgment, so it asks for no thinking at all (thinking is billed as output).
+_THINK = {
+    "read": [dict(thinking_level="MINIMAL"), dict(thinking_level="LOW"), dict(thinking_budget=0), None],
+    "check": [dict(thinking_budget=0), dict(thinking_level="MINIMAL"), dict(thinking_level="LOW"), None],
+}
+_think_ok: dict[str, int] = {}  # step -> index of the first setting the model accepted
 
 def _usage(r) -> dict:
     """Token counts Google reports for one call (thinking is billed as output)."""
     u = getattr(r, "usage_metadata", None)
     n = lambda k: int(getattr(u, k, 0) or 0)
     return {"in": n("prompt_token_count"), "out": n("candidates_token_count") + n("thoughts_token_count"),
-            "cached": n("cached_content_token_count")}
+            "thoughts": n("thoughts_token_count"), "cached": n("cached_content_token_count")}
 
 def call_model(prompt: str, system: str | None = None, schema: dict | None = None) -> str | tuple[str, dict]:
     """The only function that talks to the model. Tests replace it. Returns (text, token usage).
     Without system/schema it is the reading step; the check step passes its own."""
-    global _think_ok
     from google.genai import types
     from google.genai.errors import ClientError
-    order = [_think_ok] if _think_ok is not None else range(len(_THINK))
+    step = "check" if system == CHECK_SYSTEM else "read"
+    options = _THINK[step]
+    order = [_think_ok[step]] if step in _think_ok else range(len(options))
     last = None
     for i in order:
         kw = dict(system_instruction=system or SYSTEM, temperature=0, response_mime_type="application/json",
                   response_json_schema=schema or SCHEMA, max_output_tokens=1500)
-        if _THINK[i]:
-            kw["thinking_config"] = types.ThinkingConfig(**_THINK[i])
+        if options[i]:
+            kw["thinking_config"] = types.ThinkingConfig(**options[i])
         try:
             r = _genai().models.generate_content(model=MODEL, contents=prompt,
                                                 config=types.GenerateContentConfig(**kw))
         except ClientError as e:
             if e.code != 400:
                 raise
-            logging.warning("thinking option %s rejected: %s", _THINK[i], e)
+            logging.warning("%s: thinking option %s rejected: %s", step, options[i], e)
             last = e
             continue
-        if _think_ok is None:
-            _think_ok = i
-            logging.warning("using thinking option %s", _THINK[i])
+        if step not in _think_ok:
+            _think_ok[step] = i
+            logging.warning("%s: using thinking option %s", step, options[i])
         return r.text, _usage(r)
     raise last
 
@@ -319,7 +325,9 @@ def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
     if _remaining() <= 0:
         raise HTTPException(429, "daily limit reached")
     _used["n"] += 1
-    body = {"transcript": [t.model_dump() for t in req.transcript], "profile": req.profile}
+    body = {"transcript": [t.model_dump() for t in req.transcript]}
+    if req.known_needs:
+        body["already_found"] = [str(k)[:150] for k in req.known_needs[-20:]]
     if req.tag_turns:
         body["tag_turns"] = req.tag_turns
     try:
@@ -329,11 +337,11 @@ def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
         want, needs = set(req.tag_turns), []
         for i in data.get("items", []):
             need, ev = str(i.get("need", "")).strip(), str(i.get("evidence", "")).strip()
-            if want and i.get("source") == "transcript" and i.get("turn") not in want:
+            if want and i.get("turn") not in want:
                 logging.warning("dropped a need for context turn %r", i.get("turn"))
             elif need and ev:
                 sc = _score(i.get("score"))
-                needs.append({"need": need, "source": i.get("source", "transcript"), "turn": i.get("turn"),
+                needs.append({"need": need, "source": "transcript", "turn": i.get("turn"),
                               "evidence": ev, "score": sc, "priority": _priority(sc, i.get("priority"))})
         if needs:
             sims = _unit(embed([n["need"] for n in needs], "RETRIEVAL_QUERY")) @ catalog_vectors().T

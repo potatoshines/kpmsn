@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100871",
   "name": "Profile conflict",
-  "recordedAt": "2026-12-10T22:45:52.142Z",
+  "recordedAt": "2026-12-11T00:27:08.230Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -28,19 +28,19 @@
   ],
   "tags": {
     "2": [
-      "payment_plans",
-      "financial_assistance"
+      "financial_assistance",
+      "payment_plans"
     ],
     "4": [
       "payment_plans"
     ]
   },
   "priority": {
-    "payment_plans": "medium",
-    "financial_assistance": "medium"
+    "financial_assistance": "medium",
+    "payment_plans": "medium"
   },
   "score": {
-    "payment_plans": 7,
-    "financial_assistance": 7
+    "financial_assistance": 7,
+    "payment_plans": 7
   }
 }

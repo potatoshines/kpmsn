@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Full length call",
-  "recordedAt": "2026-12-10T22:47:18.225Z",
+  "recordedAt": "2026-12-11T00:27:32.597Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -265,21 +265,22 @@
       "utility_assistance"
     ],
     "18": [],
-    "20": [
-      "utility_assistance"
-    ],
+    "20": [],
     "22": [],
     "24": [],
     "26": [],
     "28": [
+      "mindfulness",
+      "text_coaching",
       "calm_app",
-      "mindfulness"
+      "stress_management",
+      "utility_assistance"
     ],
     "29": [],
     "31": [],
     "32": [
-      "stress_management",
       "calm_app",
+      "stress_management",
       "mindfulness"
     ],
     "34": [],
@@ -290,14 +291,11 @@
     "43": [],
     "45": [],
     "46": [
-      "diabetes_support",
-      "diabetes_education"
+      "diabetes_support"
     ],
     "48": [],
     "50": [],
-    "52": [
-      "utility_assistance"
-    ],
+    "52": [],
     "54": [],
     "56": [],
     "58": [],
@@ -307,16 +305,18 @@
     "diabetes_support": "medium",
     "diabetes_education": "medium",
     "utility_assistance": "high",
-    "calm_app": "medium",
     "mindfulness": "medium",
+    "text_coaching": "medium",
+    "calm_app": "medium",
     "stress_management": "medium"
   },
   "score": {
     "diabetes_support": 7,
     "diabetes_education": 7,
     "utility_assistance": 9,
-    "calm_app": 7,
-    "mindfulness": 7,
-    "stress_management": 5
+    "mindfulness": 6,
+    "text_coaching": 6,
+    "calm_app": 6,
+    "stress_management": 6
   }
 }

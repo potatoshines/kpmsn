@@ -138,7 +138,7 @@ gcloud run deploy tag-agent --source . --region us-central1 \
 
 ## Cost and safety
 
-- Only live agent calls cost money: about $0.0007 per call (measured over the 25 calls of an eval run: ~1,300 tokens in, ~120 out, including the check step and a tiny embedding request). The public site never makes them. The admin meter shows the tokens each page used.
+- Only live agent calls cost money: about $0.00055 per call (measured on the 10-minute test call: 12,591 tokens in and 694 out over 10 calls, including the check step; embeddings add a fraction of a cent). `npm run evals:live` prints the tokens, how many were thinking, and the cost of each run.
 - Live calls need the admin code, which the service checks on every request. It's not in this repo. With no `ADMIN_CODE` set, the service refuses everything.
 - Limits, strongest first:
   - Cloud Run max instances and your Google Cloud budget and quotas
@@ -159,15 +159,15 @@ Each agent call makes two short model requests: one reads the new Member lines a
 
 The full-length test call (`tests/transcripts/KP-100234--full-length-call.txt`: 10 minutes, 60 lines, 34 from the member) makes 10 agent calls. At Kaiser's reported **~12 million calls a year**, assuming a 10-minute average call:
 
-| Setup                                                                                | Agent calls | Per 10-min call | Per year (12M calls) |
-| ------------------------------------------------------------------------------------ | ----------- | --------------- | -------------------- |
-| One agent call per Member line (the original design, estimated)                      | ~34         | ~$0.018         | ~$216K               |
-| Tag list in the prompt, batches of 3 (previous design, measured: 13,444 in, 470 out) | 10          | ~$0.005         | ~$62K                |
-| **Now:** needs, semantic search and check, batches of 3 (estimated from eval runs)   | 10          | **~$0.007**     | **~$84K**            |
-| Same, on Gemini 3.1 Flash-Lite ($0.25 / $1.50, estimated)                            | 10          | ~$0.005         | ~$61K                |
-| One agent call after the call ends, batch pricing (no live suggestions, estimated)   | 1           | ~$0.001         | ~$12K                |
+| Setup                                                                                  | Agent calls | Per 10-min call | Per year (12M calls) |
+| -------------------------------------------------------------------------------------- | ----------- | --------------- | -------------------- |
+| One agent call per Member line (the original design, estimated)                        | ~34         | ~$0.018         | ~$216K               |
+| Tag list in the prompt, batches of 3 (previous design, measured: 13,444 in, 470 out)   | 10          | ~$0.005         | ~$62K                |
+| **Now:** needs, semantic search and check, batches of 3 (measured: 12,591 in, 694 out) | 10          | **~$0.0055**    | **~$66K**            |
+| Same, on Gemini 3.1 Flash-Lite ($0.25 / $1.50, estimated)                              | 10          | ~$0.0042        | ~$50K                |
+| One agent call after the call ends, batch pricing (no live suggestions, estimated)     | 1           | ~$0.001         | ~$12K                |
 
-The current design costs more per call than the previous one, mostly in output tokens (the need descriptions and the check), which cost about 8× input. In exchange, the agent reads needs from context instead of matching words to tag names (all 14 evals pass), and cost no longer grows with the catalog.
+The current design costs about 6% more per call than the previous one, in output tokens (the need descriptions and the check), which cost about 8× input. The agent is sent the needs it already found in the call, so it does not describe them again. In exchange, the agent reads needs from context instead of matching words to tag names (all 14 evals pass), and cost no longer grows with the catalog.
 
 That is about 33,000 calls and 330,000 agent calls a day (each up to three requests: read, embed, check) (≈4 per second on average, more at peak), well within what Cloud Run handles; Google's request quotas would need raising.
 

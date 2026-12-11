@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Priority order",
-  "recordedAt": "2026-12-10T22:46:16.991Z",
+  "recordedAt": "2026-12-11T00:27:16.305Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -51,7 +51,7 @@
   "score": {
     "gym_membership": 2,
     "medicare_fitness": 2,
-    "food_assistance": 6,
+    "food_assistance": 5,
     "utility_assistance": 10
   }
 }

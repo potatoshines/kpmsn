@@ -1,7 +1,7 @@
 {
   "version": 1,
   "member": "KP-100234",
-  "recordedAt": "2026-12-10T22:47:25.276Z",
+  "recordedAt": "2026-12-11T00:27:36.218Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -44,13 +44,13 @@
     ]
   },
   "priority": {
-    "financial_assistance": "high",
-    "payment_plans": "high",
+    "financial_assistance": "medium",
+    "payment_plans": "medium",
     "prescription_delivery": "medium"
   },
   "score": {
-    "financial_assistance": 8,
-    "payment_plans": 8,
-    "prescription_delivery": 5
+    "financial_assistance": 7,
+    "payment_plans": 7,
+    "prescription_delivery": 4
   }
 }

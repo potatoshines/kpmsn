@@ -2,7 +2,7 @@
   "version": 1,
   "member": "KP-100234",
   "name": "Duplicate mentions",
-  "recordedAt": "2026-12-10T22:46:14.693Z",
+  "recordedAt": "2026-12-11T00:27:14.248Z",
   "model": "gemini-3.5-flash-lite",
   "transcript": [
     [
@@ -48,24 +48,26 @@
   ],
   "tags": {
     "2": [
-      "payment_plans",
-      "financial_assistance"
+      "financial_assistance",
+      "payment_plans"
     ],
     "4": [],
     "6": [],
     "8": [
       "food_assistance"
     ],
-    "9": []
+    "9": [
+      "food_assistance"
+    ]
   },
   "priority": {
-    "payment_plans": "medium",
-    "financial_assistance": "medium",
+    "financial_assistance": "high",
+    "payment_plans": "high",
     "food_assistance": "medium"
   },
   "score": {
-    "payment_plans": 7,
-    "financial_assistance": 7,
-    "food_assistance": 7
+    "financial_assistance": 8,
+    "payment_plans": 8,
+    "food_assistance": 6
   }
 }

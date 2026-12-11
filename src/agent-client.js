@@ -156,8 +156,11 @@ export function createAgent({
   // lines: the transcript so far, [[speaker, text], ...]; line k is turn k + 1.
   // turns: the Member turns to tag. Earlier lines (cfg.contextLines before the first turn) and any
   // lines in between go along as context only; the server tells the model not to tag them.
-  // Returns { items, mode, reason }, each item carrying the turn it belongs to.
-  async function tagTurns(lines, turns, member) {
+  // known: the needs the agent already found earlier in this call (their descriptions), so it reports
+  // only new or changed ones; repeats cost output tokens and an extra check.
+  // Returns { items, needs, mode, reason }: items each carry the turn they belong to; needs are the
+  // descriptions of the needs found in these turns, to pass as `known` next time.
+  async function tagTurns(lines, turns, member, known = []) {
     const want = [...new Set(turns)].sort((a, b) => a - b);
     const textOf = (t) => String(lines[t - 1]?.[1] ?? "");
     const rules = (mode, reason) => ({
@@ -174,12 +177,23 @@ export function createAgent({
       speaker: String(w).toLowerCase() === "member" ? "member" : "representative",
       text: redact(t, member),
     }));
-    const key = JSON.stringify([send, want]);
-    if (cache.has(key)) return { items: cache.get(key).map((x) => ({ ...x })), mode: "agent" };
+    // The agent's own descriptions, which name no one; redacted anyway, like everything sent.
+    const knownNeeds = [
+      ...new Set(known.map((k) => redact(String(k).slice(0, 150), member))),
+    ].slice(-20);
+    const key = JSON.stringify([send, want, knownNeeds]);
+    if (cache.has(key)) {
+      const c = cache.get(key);
+      return { items: c.items.map((x) => ({ ...x })), needs: [...c.needs], mode: "agent" };
+    }
     if (calls >= (cfg.maxCalls ?? 150)) return rules("fallback", "limit");
     calls++;
     try {
-      const res = await post("/tag", { transcript: send, tag_turns: want, profile: {} }, getCode());
+      const res = await post(
+        "/tag",
+        { transcript: send, tag_turns: want, known_needs: knownNeeds },
+        getCode(),
+      );
       if (res.status === 401 || res.status === 503) return rules("fallback", "unauthorized");
       if (res.status === 429) return rules("fallback", "limit");
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -206,8 +220,11 @@ export function createAgent({
           score: toScore(it?.score),
         });
       }
-      cache.set(key, items);
-      return { items: items.map((x) => ({ ...x })), mode: "agent" };
+      const needs = (Array.isArray(body.needs) ? body.needs : [])
+        .filter((n) => n && want.includes(n.turn) && typeof n.need === "string" && n.need.trim())
+        .map((n) => n.need.trim());
+      cache.set(key, { items, needs });
+      return { items: items.map((x) => ({ ...x })), needs: [...needs], mode: "agent" };
     } catch (e) {
       console.warn("Tagging agent unavailable, using keyword rules:", e.message || e);
       return rules("fallback", "error");
