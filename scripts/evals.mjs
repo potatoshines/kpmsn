@@ -121,16 +121,18 @@ async function tagCall(transcript, member, live) {
   const tagsByTurn = Object.fromEntries(filler.map((t) => [t, []])),
     priority = {},
     score = {};
+  const known = []; // as live mode does: the needs found so far go along with each batch
   for (const turns of calls) {
     const lines = transcript.slice(0, Math.max(...turns));
-    let r = await agent.tagTurns(lines, turns, member);
+    let r = await agent.tagTurns(lines, turns, member, known);
     // One retry: the first call can time out while Cloud Run starts up.
     if (r.mode !== "agent" && live && r.reason === "error")
-      r = await agent.tagTurns(lines, turns, member);
+      r = await agent.tagTurns(lines, turns, member, known);
     if (r.mode !== "agent")
       throw new Error(
         `the agent did not answer for line(s) ${turns.join(", ")} (${r.reason || r.mode})`,
       );
+    known.push(...(r.needs || []));
     for (const turn of turns)
       tagsByTurn[turn] = r.items.filter((x) => x.turn === turn).map((x) => x.tag);
     for (const x of r.items) {

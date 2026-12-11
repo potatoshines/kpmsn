@@ -75,6 +75,7 @@ Output:
 - One item per distinct need. "need": the help that would address it, in 10 words or fewer of plain, general words (what kind of support, for whom, for what problem), without names or personal details. It is used to search a support catalog, so describe the help, not the member's exact words.
 - "evidence": the member's words the need comes from, 6 words or fewer. No evidence, no item.
 - If the input has "tag_turns", report needs only from those turns. Other turns are context for meaning: never report them.
+- "already_found" lists needs reported earlier in this call. Do not report one again when the member only repeats or adds detail to it. Report it again only if the turns change what help would address it, or make it more urgent; then give the new description or score.
 - "turn": the turn the evidence comes from.
 - "score": a whole number from 1 to 10 for urgency: how soon and how badly the member is harmed if nothing is done. 8-10 harm is near or already happening, 4-7 a real need with no deadline, 1-3 a convenience or something the member says can wait. Score the needs in a call relative to each other.
 - Do not guess eligibility. Do not infer facts the call does not state. Return [] if there is no need."""
@@ -116,6 +117,7 @@ class Req(BaseModel):
     transcript: list[Turn] = Field(max_length=MAX_TURNS)
     tag_turns: list[int] = Field(default=[], max_length=MAX_TURNS)  # empty = tag every turn
     profile: dict = {}  # accepted from older clients and ignored: profile data never reaches the model
+    known_needs: list[str] = Field(default=[], max_length=30)  # needs found earlier in this call
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["POST"], allow_headers=["*"])
@@ -324,6 +326,8 @@ def tag(req: Req, request: Request, x_admin_code: str = Header(default="")):
         raise HTTPException(429, "daily limit reached")
     _used["n"] += 1
     body = {"transcript": [t.model_dump() for t in req.transcript]}
+    if req.known_needs:
+        body["already_found"] = [str(k)[:150] for k in req.known_needs[-20:]]
     if req.tag_turns:
         body["tag_turns"] = req.tag_turns
     try:

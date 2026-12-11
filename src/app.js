@@ -258,6 +258,7 @@ let rec = null, // the recorded run being replayed (or whose transcript is being
   runLog = {}, // live run: line number -> tags the agent returned
   runPrio = {}, // live run: tag -> the highest priority the agent gave it
   runScore = {}, // live run: tag -> the highest 1-10 score the agent gave it
+  runNeeds = [], // live run: the needs the agent found so far, sent with each batch so it skips repeats
   runClean = true, // false as soon as one line was tagged by the fallback rules
   batch = [], // live run: Member turns collected for the next agent call
   pending = 0;
@@ -345,10 +346,11 @@ function queueTagging() {
   batch = [];
   pending++;
   chain = chain
-    .then(() => agent.tagTurns(lines, turns, mm))
-    .then(({ items, mode, reason }) => {
+    .then(() => agent.tagTurns(lines, turns, mm, runNeeds))
+    .then(({ items, needs, mode, reason }) => {
       if (g !== gen) return;
       pending--;
+      if (mode === "agent" && needs) runNeeds.push(...needs);
       for (const turn of turns) {
         const tags = items.filter((x) => x.turn === turn).map((x) => x.tag);
         if (mode === "agent") runLog[turn] = tags;
@@ -499,6 +501,7 @@ function clr() {
   runLog = {};
   runPrio = {};
   runScore = {};
+  runNeeds = [];
   runClean = true;
   pending = 0;
   batch = [];

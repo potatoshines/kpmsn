@@ -293,3 +293,13 @@ def test_profile_data_never_reaches_the_model(monkeypatch):
 def test_the_check_asks_for_no_thinking_and_the_reading_step_for_minimal():
     assert main._THINK["check"][0] == {"thinking_budget": 0}
     assert main._THINK["read"][0] == {"thinking_level": "MINIMAL"}
+
+
+def test_known_needs_reach_the_model_as_already_found(monkeypatch):
+    seen = []
+    monkeypatch.setattr(main, "call_model", lambda p, *a: (seen.append(json.loads(p)), json.dumps({"items": []}))[1])
+    c.post("/tag", json={**body, "known_needs": ["help paying an electric bill", "x" * 400]}, headers=GOOD)
+    c.post("/tag", json=body, headers=GOOD)
+    assert seen[0]["already_found"] == ["help paying an electric bill", "x" * 150]
+    assert "already_found" not in seen[1]
+    assert c.post("/tag", json={**body, "known_needs": ["n"] * 31}, headers=GOOD).status_code == 422

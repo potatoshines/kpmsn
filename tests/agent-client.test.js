@@ -291,3 +291,47 @@ test("redact: the member's details as people say them, and emails before names",
     "Shutoff on the 18th, bill is $412.",
   );
 });
+
+test("known needs: sent with the batch, this batch's needs returned, cache keyed on them", async () => {
+  const bodies = [];
+  const a = mk({
+    fetchFn: async (u, o) => (
+      bodies.push(JSON.parse(o.body)),
+      {
+        ok: true,
+        json: async () => ({
+          items: [
+            { tag: "utility_assistance", turn: 2, evidence: "x", priority: "high", score: 9 },
+          ],
+          needs: [
+            { need: "help paying an electric bill", turn: 2 },
+            { need: "from a context line", turn: 1 }, // not asked about: not returned
+            { need: "  ", turn: 2 }, // empty: not returned
+          ],
+        }),
+      }
+    ),
+  });
+  const call = [
+    ["Rep", "Hi"],
+    ["Member", "They will shut off my power Friday."],
+  ];
+  const known = [
+    "help paying an electric bill",
+    "help paying an electric bill",
+    "Maria Alvarez needs food",
+  ];
+  const r = await a.tagTurns(call, [2], maria, known);
+  assert.deepEqual(r.needs, ["help paying an electric bill"]);
+  assert.deepEqual(bodies[0].known_needs, ["help paying an electric bill", "[removed] needs food"]);
+  assert.ok(!("profile" in bodies[0]));
+  await a.tagTurns(call, [2], maria, known); // same input: cached, no new request
+  assert.equal(bodies.length, 1);
+  await a.tagTurns(call, [2], maria, []); // different known needs: asked again
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies[1].known_needs, []);
+  const many = Array.from({ length: 40 }, (_, k) => `need ${k}`);
+  await a.tagTurns(call, [2], maria, many);
+  assert.equal(bodies[2].known_needs.length, 20, "only the 20 most recent");
+  assert.equal(bodies[2].known_needs[19], "need 39");
+});
