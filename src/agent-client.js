@@ -1,6 +1,8 @@
 // Client for the tagging agent. Sends one or more new member lines (plus a little context) to
-// POST {url}/tag and returns the tags in the shape applyTags() expects:
-//   { tag, source: "transcript", turn, evidence }
+// POST {url}/tag, with the needs already found in this call (known_needs) so the agent skips repeats,
+// and returns the tags in the shape applyTags() expects:
+//   { tag, source: "transcript", turn, evidence, need?, score?, priority? }
+// plus `needs` (each need the agent found this batch, to pass back as known_needs next time).
 // The agent costs money per call, so it is only used with the admin code (sent as x-admin-code and
 // checked by the server). With no code, nothing is ever sent. Nothing here throws: if the agent is off,
 // slow, refused or returns something unusable, the keyword rules in tag-rules.js answer instead, and

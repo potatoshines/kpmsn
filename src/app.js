@@ -383,7 +383,7 @@ function queueTagging() {
     });
 }
 // The seam for the tagging agent. `items` is what the agent returns:
-//   [{ tag, source: "transcript" | "profile", turn?, evidence }]
+//   [{ tag, source: "transcript" | "profile", turn?, evidence, score?, priority? }]
 // Tags are matched to catalog rows and merged into one card per resource (src/suggest.js).
 function applyTags(items) {
   addSuggestions(sug, catalog, items);

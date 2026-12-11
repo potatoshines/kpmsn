@@ -2,7 +2,9 @@
 
 Turns a raw member record (the shape used in src/data/members.js) into two parts:
 
-  agent_context   Minimal, de-identified facts that are safe to send to the tagging agent.
+  agent_context   Minimal, de-identified facts that would be safe to send to the tagging agent.
+                  The live /tag service no longer sends profile data (it ignores `profile`);
+                  this is kept for build_agent_inputs.py and as the rule for any future use.
   matcher_facts   Exact values the matcher script needs for eligibility checks.
                   Stays server-side and is never sent to the model.
 
